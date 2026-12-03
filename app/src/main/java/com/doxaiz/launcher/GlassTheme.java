@@ -87,19 +87,6 @@ public final class GlassTheme {
     public final int overlayBgColor;
     public final int cardBgColor;
     public final int cardBorderColor;
-    /**
-     * Не подключены: ни одно место в репозитории не читает эти два поля
-     * (проверено поиском по всем .java, включая тесты). Поверхности папок
-     * сейчас берут литералы — {@code 0xCC232328} для сквиркла иконки папки и
-     * {@code 0x4432343C} для плитки «+ Добавить» в MainActivity, — а не палитру.
-     * Контраст от этого не страдает: обе поверхности лежат за FOLDER_SCRIM
-     * (86–90 % непрозрачности), худший случай на белых обоях 11,76:1.
-     * Поля оставлены и помечены, чтобы читатель палитры не считал папки
-     * тематическими; удаление требует правки конструктора в четырёх палитрах.
-     * См. docs/maintenance/AUDIT.md §59, находка F-25.
-     */
-    public final int folderBgColor;
-    public final int folderBorderColor;
     public final int pillBgColor;
     public final int pillBorderColor;
     public final int chipInactiveBg;
@@ -122,13 +109,6 @@ public final class GlassTheme {
     public final int switchTrackOn;
     public final int switchThumb;
     public final int ornamentColor;
-    /**
-     * Не читается: палитры передают сюда статический {@code ORNAMENT_ACCENT},
-     * но потребители декоративных рамок берут тот же статик напрямую, а не
-     * поле экземпляра. Вместе с {@code folderBgColor} и {@code folderBorderColor}
-     * это 3 из 31 {@code public final int} поля палитры без читателей (§59, F-25).
-     */
-    public final int ornamentAccentColor;
     public final int sectionIconColor;
 
     private GlassTheme(
@@ -138,8 +118,6 @@ public final class GlassTheme {
             int overlayBgColor,
             int cardBgColor,
             int cardBorderColor,
-            int folderBgColor,
-            int folderBorderColor,
             int pillBgColor,
             int pillBorderColor,
             int chipInactiveBg,
@@ -162,7 +140,6 @@ public final class GlassTheme {
             int switchTrackOn,
             int switchThumb,
             int ornamentColor,
-            int ornamentAccentColor,
             int sectionIconColor
     ) {
         this.styleMode = styleMode;
@@ -171,8 +148,6 @@ public final class GlassTheme {
         this.overlayBgColor = overlayBgColor;
         this.cardBgColor = cardBgColor;
         this.cardBorderColor = cardBorderColor;
-        this.folderBgColor = folderBgColor;
-        this.folderBorderColor = folderBorderColor;
         this.pillBgColor = pillBgColor;
         this.pillBorderColor = pillBorderColor;
         this.chipInactiveBg = chipInactiveBg;
@@ -195,7 +170,6 @@ public final class GlassTheme {
         this.switchTrackOn = switchTrackOn;
         this.switchThumb = switchThumb;
         this.ornamentColor = ornamentColor;
-        this.ornamentAccentColor = ornamentAccentColor;
         this.sectionIconColor = sectionIconColor;
     }
 
@@ -288,8 +262,6 @@ public final class GlassTheme {
                     0xFFF7F4EC,
                     0xFFFFFEFA,
                     0xFFDED8CC,
-                    0xE6F5F1E7,
-                    0xFFD7D0C5,
                     0xFFF0ECE3,
                     0xFFD7D0C5,
                     0xFFEDE9E0,
@@ -311,7 +283,7 @@ public final class GlassTheme {
                     0xFFCBC6BA,
                     0xFF167746,
                     0xFFFFFFFF,
-                    0, 0, 0xFF174E9A
+                    0, 0xFF174E9A
             );
         }
 
@@ -357,8 +329,6 @@ public final class GlassTheme {
                     argb(overlayA, 11, 11, 24),
                     argb(cardA, 23, 22, 44),
                     argb(76, 156, 123, 255),
-                    argb(clampLocal(206 + d, 148, 244), 19, 18, 38),
-                    argb(96, 156, 123, 255),
                     argb(pillA, 25, 23, 47),
                     argb(78, 156, 123, 255),
                     argb(36, 158, 125, 255),
@@ -381,7 +351,6 @@ public final class GlassTheme {
                     0xFF6651A3,
                     0xFFF3EEFF,
                     ORNAMENT_COLOR,
-                    ORNAMENT_ACCENT,
                     0xFFB7DB61
             );
         }
@@ -431,8 +400,6 @@ public final class GlassTheme {
                     argb(overlayA, 12, 17, 22),
                     argb(cardA, 29, 35, 41),
                     argb(50, 178, 193, 207),
-                    argb(clampLocal(204 + d, 146, 242), 26, 31, 36),
-                    argb(68, 178, 193, 207),
                     argb(pillA, 31, 38, 44),
                     argb(58, 178, 193, 207),
                     argb(30, 255, 255, 255),
@@ -454,7 +421,6 @@ public final class GlassTheme {
                     0xFF3D4851,
                     0xFF358461,
                     0xFFF7F8FA,
-                    0,
                     0,
                     0xFF84B8ED
             );
@@ -501,8 +467,6 @@ public final class GlassTheme {
                 argb(overlayA, 27, 15, 23),
                 argb(cardA, 41, 24, 34),
                 argb(70, 230, 167, 188),
-                argb(clampLocal(206 + d, 148, 244), 36, 20, 29),
-                argb(88, 230, 167, 188),
                 argb(pillA, 45, 26, 38),
                 argb(74, 230, 167, 188),
                 argb(34, 255, 219, 231),
@@ -525,7 +489,6 @@ public final class GlassTheme {
                 0xFF35806B,
                 0xFFFFF6F2,
                 ORNAMENT_COLOR,
-                ORNAMENT_ACCENT,
                 0xFFE6BF74
         );
     }
