@@ -168,9 +168,12 @@ jobs:
     runs-on: ubuntu-latest
     needs: unit-tests
     timeout-minutes: 30
-    # Запись нужна только шагу «Обновить APK в единственном релизе»: по
-    # умолчанию GITHUB_TOKEN читает репозиторий и не может менять релизы.
-    # Шаг всё равно выполняется только для push в main.
+    env:
+      RELEASE_VERSION: '1.0.1'
+      RELEASE_VERSION_CODE: '2'
+    # Запись нужна только шагу публикации APK в релизе.
+    # По умолчанию GITHUB_TOKEN читает репозиторий и не может менять релизы.
+    # Публикация всё равно выполняется только для push/workflow_dispatch с main.
     permissions:
       contents: write
     steps:
@@ -198,7 +201,10 @@ jobs:
           BUILD_TOOLS="$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)"
           APK="$(find app/build/outputs/apk/debug -name '*.apk' | head -1)"
           echo "APK: $APK"
-          "$BUILD_TOOLS/aapt2" dump badging "$APK" | head -5
+          BADGING="$("$BUILD_TOOLS/aapt2" dump badging "$APK")"
+          printf '%s\n' "$BADGING" | head -5
+          printf '%s\n' "$BADGING" | grep -F "package: name='com.doxaiz.launcher' versionCode='$RELEASE_VERSION_CODE' versionName='$RELEASE_VERSION'" >/dev/null \
+            || { echo "::error title=APK::ожидались versionCode=$RELEASE_VERSION_CODE, versionName=$RELEASE_VERSION"; exit 1; }
           echo "--- разрешения ---"
           # 0aapt2 dump permissions поддерживается с build-tools 31+
           "$BUILD_TOOLS/aapt2" dump permissions "$APK" || true
@@ -219,6 +225,18 @@ jobs:
         if: failure()
         run: bash .github/scripts/gradle-failure.sh gradle-release.log
 
+      # Компилируем исходники тестового варианта напрямую. Aggregate assemble
+      # у com.android.test может включить connected-задачи генерации профиля;
+      # проверка в обычном CI не должна требовать подключённого устройства.
+      - name: Скомпилировать генератор и Macrobenchmark без устройства
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon --stacktrace :baselineprofile:compileBenchmarkReleaseJavaWithJavac 2>&1 | tee gradle-baselineprofile.log
+
+      - name: Причина падения сборки профилей
+        if: failure()
+        run: bash .github/scripts/gradle-failure.sh gradle-baselineprofile.log
+
       - uses: actions/upload-artifact@v4
         with:
           name: doxaiz-debug-apk
@@ -226,11 +244,13 @@ jobs:
             app/build/outputs/apk/debug/*.apk
             apk-sha256.txt
 
-      # Публичный релиз живёт по одному тегу и обновляется НА МЕСТЕ: новых
-      # тегов не появляется, история не превращается в свалку. Нумерация начата
-      # заново с 1.0.0 — прежние тестовые релизы удалены осознанно.
+      # Текущий публичный релиз — v1.0.1 с versionCode 2. Первый запуск после
+      # merge создаёт его отдельным тегом; старый v1.0.0 удаляется вручную после
+      # проверки новых assets. Повторные push в main обновляют только v1.0.1.
+      # Следующая версия требует согласованного versionCode/versionName и этого
+      # релизного target; не переиспользуйте этот tag для другой версии.
       #
-      # Если релиза `v1.0.0` ещё нет, шаг создаёт его из текущего коммита main.
+      # Если релиза `v1.0.1` ещё нет, шаг создаёт его из текущего коммита main.
       # Зачем: скачать артефакт CI из некоторых окружений нельзя (хост хранилища
       # артефактов заблокирован), а APK из релиза доступен обычной ссылкой.
       # Условие допускает и ручной запуск (workflow_dispatch) с main: 18.11
@@ -245,44 +265,44 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG="v1.0.0"
+          TAG="v${RELEASE_VERSION}"
+          APK_NAME="doxaiz-${RELEASE_VERSION}.apk"
           # Причина падения должна быть в аннотации, а не только в логе:
           # первая попытка упала из-за прав GITHUB_TOKEN (contents: read).
           fail() { echo "::error title=релиз::$1"; exit 1; }
           APK="$(find app/build/outputs/apk/debug -name '*.apk' | head -1)"
           [ -f "$APK" ] || fail "APK не найден в app/build/outputs/apk/debug"
-          cp "$APK" doxaiz-1.0.0.apk
+          cp "$APK" "$APK_NAME"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             # Первая публикация: создаём тег и релиз из текущего main.
-            gh release create "$TAG" doxaiz-1.0.0.apk \
+            gh release create "$TAG" "$APK_NAME" \
               --target "$GITHUB_SHA" \
-              --title "Doxaiz 1.0.0" \
+              --title "Doxaiz ${RELEASE_VERSION}" \
               --notes-file docs/RELEASE_NOTES.md \
               || fail "не удалось создать релиз $TAG"
             echo "::notice title=релиз::создан $TAG"
           else
             echo "::notice title=релиз::релиз $TAG уже есть — обновляю на месте"
-            gh release edit "$TAG" --title "Doxaiz 1.0.0" \
+            gh release edit "$TAG" --title "Doxaiz ${RELEASE_VERSION}" \
               --notes-file docs/RELEASE_NOTES.md \
               || fail "не удалось обновить заметки релиза $TAG"
           fi
-          gh release upload "$TAG" doxaiz-1.0.0.apk --clobber \
+          gh release upload "$TAG" "$APK_NAME" --clobber \
             || fail "не удалось обновить APK в релизе $TAG"
           gh release upload "$TAG" apk-sha256.txt --clobber || true
-          # Видео-обзор экранов лежит в репозитории (docs/), потому что загрузка
-          # ассетов из рабочей среды недоступна: хост uploads.github.com не в
-          # списке разрешённых. Загружает его CI, у которого доступ есть.
-          if [ -f docs/doxaiz-1.0-overview.mp4 ]; then
-            gh release upload "$TAG" docs/doxaiz-1.0-overview.mp4 --clobber \
-              || fail "не удалось обновить видео в релизе $TAG"
-          fi
-          echo "::notice title=релиз::APK и видео обновлены в $TAG"
+          # Видео лежат в docs/ рядом с исходниками: загрузка ассетов из
+          # рабочей среды недоступна, поэтому оба ролика публикует CI.
+          for VIDEO in docs/doxaiz-1.0-overview.mp4 docs/doxaiz-launcher-demo.mp4; do
+            [ -f "$VIDEO" ] || fail "не найден релизный ролик: $VIDEO"
+            gh release upload "$TAG" "$VIDEO" --clobber \
+              || fail "не удалось загрузить $VIDEO в релиз $TAG"
+          done
+          echo "::notice title=релиз::APK и оба видео обновлены в $TAG"
 
-      # Публикация выше заканчивается успехом и тогда, когда до неё не дошло
-      # (отменённый прогон) или когда загрузился не тот файл. Поэтому релиз не
-      # считается обновлённым, пока скачанный из него APK не совпадёт побайтно
-      # с собранным: расхождение sha256 — ошибка, а не молчание.
-      - name: Проверить, что в релизе лежит именно этот APK
+      # Релиз считается обновлённым только после побайтовой проверки APK и
+      # обоих видео: успешный upload сам по себе ещё не доказывает, что нужный
+      # файл доступен по ссылке.
+      - name: Проверить APK и видео в релизе
         if: >-
           github.ref == 'refs/heads/main' &&
           (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
@@ -290,11 +310,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG="v1.0.0"
+          TAG="v${RELEASE_VERSION}"
+          APK_NAME="doxaiz-${RELEASE_VERSION}.apk"
           WANT="$(cut -d' ' -f1 apk-sha256.txt)"
           rm -rf /tmp/release-check
-          gh release download "$TAG" --pattern doxaiz-1.0.0.apk --dir /tmp/release-check
-          GOT="$(sha256sum /tmp/release-check/doxaiz-1.0.0.apk | cut -d' ' -f1)"
+          gh release download "$TAG" --pattern "$APK_NAME" --dir /tmp/release-check
+          GOT="$(sha256sum "/tmp/release-check/$APK_NAME" | cut -d' ' -f1)"
           echo "собрано сейчас: $WANT"
           echo "лежит в релизе: $GOT"
           if [ "$WANT" != "$GOT" ]; then
@@ -302,11 +323,19 @@ jobs:
             exit 1
           fi
           echo "::notice title=релиз::APK в $TAG совпадает с собранным"
+          for VIDEO in docs/doxaiz-1.0-overview.mp4 docs/doxaiz-launcher-demo.mp4; do
+            NAME="$(basename "$VIDEO")"
+            gh release download "$TAG" --pattern "$NAME" --dir /tmp/release-check \
+              || { echo "::error title=релиз::не удалось скачать $NAME из $TAG"; exit 1; }
+            if ! cmp -s "$VIDEO" "/tmp/release-check/$NAME"; then
+              echo "::error title=релиз::в $TAG лежит другой файл $NAME"
+              exit 1
+            fi
+            echo "::notice title=релиз::$NAME в $TAG совпадает с docs/"
+          done
 
-      # Тег должен указывать на коммит, из которого собран APK. Иначе скачавший
-      # релиз не может понять, какой код внутри: 18.11 тег остался на 4890c04,
-      # а APK был пересобран из более позднего main. Релиз один и обновляется на
-      # месте — значит, и тег переезжает вместе с ним.
+      # Тег должен указывать на коммит, из которого собран APK. Повторная
+      # публикация v1.0.1 двигает именно этот tag вместе с обновлённым APK.
       - name: Сдвинуть тег релиза на опубликованный коммит
         if: >-
           github.ref == 'refs/heads/main' &&
@@ -315,10 +344,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/v1.0.0" \
+          TAG="v${RELEASE_VERSION}"
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/${TAG}" \
             -f sha="$GITHUB_SHA" -F force=true >/dev/null \
-            || { echo "::error title=тег::не удалось сдвинуть v1.0.0 на $GITHUB_SHA"; exit 1; }
-          echo "::notice title=тег::v1.0.0 теперь указывает на ${GITHUB_SHA:0:7}"
+            || { echo "::error title=тег::не удалось сдвинуть $TAG на $GITHUB_SHA"; exit 1; }
+          echo "::notice title=тег::$TAG теперь указывает на ${GITHUB_SHA:0:7}"
 
   emulator:
     name: Запуск на эмуляторе (API 34)

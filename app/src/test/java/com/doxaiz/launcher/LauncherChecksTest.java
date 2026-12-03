@@ -52,6 +52,14 @@ public class LauncherChecksTest {
     }
 
     @Test
+    public void desktopBuildPolicy() {
+        // §51.5: условие «не строить стол, пока не пришли приложения» нельзя
+        // было проверить ничем, кроме устройства, а на эмуляторе всегда 19
+        // приложений. Логика вынесена в чистую функцию и проверяется здесь.
+        run("DesktopBuildPolicyTests", () -> DesktopBuildPolicyTests.main(new String[0]));
+    }
+
+    @Test
     public void contrastOnUnknownWallpaper() {
         run("ContrastTest", () -> ContrastTest.main(new String[0]));
     }
@@ -82,6 +90,11 @@ public class LauncherChecksTest {
     }
 
     @Test
+    public void notificationBadgePolicy() {
+        run("NotificationBadgePolicyTests", () -> NotificationBadgePolicyTests.main(new String[0]));
+    }
+
+    @Test
     public void customLabelsStorage() {
         run("CustomLabelsTests", () -> CustomLabelsTests.main(new String[0]));
     }
@@ -109,21 +122,40 @@ public class LauncherChecksTest {
     }
 
     @Test
-    public void backupRollbackIsHonest() {
-        // F-21: откат неудачного импорта больше не пишет preferences через
-        // commit() на главном потоке и не прячет сбой в пустом catch. Тест
-        // проверяет три исхода импорта и то, что откат действительно возвращает
-        // настройки к снимку.
+    public void backupPrivacyAndRollback() {
+        // F-06/F-21: обычная копия исключает приватные списки и их можно менять
+        // только из явной полной копии с нужной авторизацией; обновлённый экспорт
+        // берёт актуальную раскладку. Одновременно проверяется честный откат импорта.
         run("BackupRollbackTest", () -> BackupRollbackTest.main(new String[0]));
     }
 
     @Test
     public void recentsCacheIsSafe() {
-        // Панель «Активные приложения» открывается двумя жестами и кликом по ОЗУ,
+        // Панель недавних и фоновых карточек открывается жестами и кликом по ОЗУ,
         // и на каждый вызов разбирался JSON до 200 записей «скрытых из Недавних».
         // Тест доказывает счётчиком чтений, что разбор стал однократным, и что
         // правила отбора при этом не изменились.
         run("RecentsCacheTest", () -> RecentsCacheTest.main(new String[0]));
+    }
+
+    @Test
+    public void memoryCleanupIsHonestAndSafe() {
+        run("MemoryHelperTests", () -> MemoryHelperTests.main(new String[0]));
+    }
+
+    @Test
+    public void drawerListPaletteInvalidatesAcrossThemes() {
+        run("DrawerListAppearanceTests", () -> DrawerListAppearanceTests.main(new String[0]));
+    }
+
+    @Test
+    public void privateDnsWordingClaimsOnlyWhatCodeDoes() {
+        run("UiClaimBudgetTest", () -> UiClaimBudgetTest.main(new String[0]));
+    }
+
+    @Test
+    public void cleanupWordingSeparatesRequestFromResult() {
+        run("CleanupWordingTests", () -> CleanupWordingTests.main(new String[0]));
     }
 
     @Test

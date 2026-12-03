@@ -303,7 +303,7 @@ public final class Prefs {
     public int getDoubleTapAction() { return sp.getInt(KEY_DOUBLE_TAP, GESTURE_ACTIVE_WINDOWS); }
     public void setDoubleTapAction(int action) { sp.edit().putInt(KEY_DOUBLE_TAP, action).apply(); }
 
-    public boolean isShowDrawerMemory() { return sp.getBoolean(KEY_SHOW_DRAWER_MEMORY, false); }
+    public boolean isShowDrawerMemory() { return sp.getBoolean(KEY_SHOW_DRAWER_MEMORY, true); }
     public void setShowDrawerMemory(boolean show) { sp.edit().putBoolean(KEY_SHOW_DRAWER_MEMORY, show).apply(); }
 
     public int getRecentsRamPosition() {
@@ -1456,11 +1456,11 @@ public final class Prefs {
     public boolean isAutoNetworkEnabled() { return isAutoNetworkAssist(); }
     public void setAutoNetworkEnabled(boolean v) { setAutoNetworkAssist(v); }
 
-    // === Doxaiz 5.2: Стиль Аниме × Дунхуа (палитры, встроенные обои, декоративные рамки и частицы) ===
-    public static final int STYLE_SAKURA_JADE  = 0; // Сакура × Нефрит (Аниме × Дунхуа, по умолчанию)
-    public static final int STYLE_CYBER_ANIME  = 1; // Кибер-Аниме Неон (Токио / Sci-Fi)
-    public static final int STYLE_CLASSIC_LIGHT = 3;
-    public static final int STYLE_CLASSIC_DARK = 2; // Классический графит (#000000)
+    // Четыре визуально разные палитры с сохранёнными ID для совместимости настроек.
+    public static final int STYLE_SAKURA_JADE  = 0; // Сакура: ночная слива, лепестковый розовый, мягкий нефрит
+    public static final int STYLE_CYBER_ANIME  = 1; // Киберпанк: индиго, ультрафиолет и кислотный лайм
+    public static final int STYLE_CLASSIC_LIGHT = 3; // Порцелан: тёплые светлые поверхности
+    public static final int STYLE_CLASSIC_DARK = 2; // Графит: матовый сланец и стальной синий
 
     public static final int WALLPAPER_KURUMI_XIAOBAI = 0; // Встроенные обои Куруми × Сяо Бай (Дунхуа)
     public static final int WALLPAPER_SYSTEM         = 1; // Системные обои телефона
@@ -1472,11 +1472,9 @@ public final class Prefs {
     /**
      * Приводит номер стиля к допустимому.
      *
-     * Раньше здесь оставалось только «светлая или тёмная», а Сакура и
-     * Кибер-Аниме сворачивались в графит. В интерфейсе выбора этих стилей не
-     * было, поэтому усечение выглядело безобидным — но оно же делало
-     * недостижимыми готовые палитры, которые уже посчитаны и проверены
-     * контрастом (GlassTheme.createResolved). Теперь сохраняются все четыре.
+     * Все четыре темы имеют отдельную палитру; сохраняем их прежние числовые
+     * идентификаторы, чтобы обновление не сбрасывало уже выбранное оформление.
+     * Контраст покрыт проверками GlassTheme.createResolved в ContrastTest.
      */
     public static int sanitizeVisualStyle(int style) {
         switch (style) {

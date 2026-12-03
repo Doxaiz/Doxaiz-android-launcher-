@@ -1,19 +1,17 @@
 package com.doxaiz.launcher;
 
-import android.app.AppOpsManager;
 import android.content.Context;
-import android.content.pm.ApplicationInfo;
 import android.os.Build;
 
 /**
- * Снятие «Настроек с ограниченным доступом» — быстро, если есть Shizuku.
+ * Попытка снять «Настройки с ограниченным доступом» через Shizuku, если он запущен.
  *
  * <h3>Что происходит на экране</h3>
- * На Android 13+ приложение, установленное вручную из APK, не может включить
- * спецвозможности: в списке служб переключатель серый, а при нажатии система
- * показывает диалог «Настройки с ограниченным доступом» (см. скриншот). Это
- * состояние app-op {@code ACCESS_RESTRICTED_SETTINGS}. Снять его можно тремя
- * способами:
+ * На Android 13+ система может ограничить включение спецвозможностей после
+ * некоторых способов установки APK. Если это произошло, переключатель службы
+ * серый, а система показывает диалог «Настройки с ограниченным доступом».
+ * Состояние связано с app-op {@code ACCESS_RESTRICTED_SETTINGS}. Возможные
+ * способы изменить его — без гарантии для каждой прошивки:
  *
  * <ol>
  *   <li>вручную: Настройки → Приложения → Doxaiz → «Разрешить ограниченные
@@ -22,10 +20,12 @@ import android.os.Build;
  *   <li>через уже запущенный Shizuku — та же команда без компьютера.</li>
  * </ol>
  *
- * Этот класс делает третий путь: проверяет состояние app-op и отправляет
- * команду через {@link ShizukuBridge}. Если Shizuku нет — возвращает «нужен
- * ручной путь», и интерфейс показывает шаги. Никакой магии: без root и без
- * Shizuku ограничение снимет только человек.
+ * Этот класс делает третий путь: не читает закрытый app-op, а отправляет
+ * команду через {@link ShizukuBridge}, если Shizuku доступен. Код 0 подтверждает
+ * только выполнение команды; состояние проверяет пользователь в настройках.
+ * Если Shizuku нет — интерфейс показывает ручные шаги. Само приложение не
+ * может получить shell-доступ: без уже запущенного Shizuku/root оно лишь
+ * отображает ADB-команду, которую пользователь может выполнить отдельно.
  */
 final class RestrictedSettingsFix {
 
@@ -46,41 +46,27 @@ final class RestrictedSettingsFix {
     }
 
     /**
-     * Снято ли ограничение.
+     * Можно ли обычному приложению достоверно узнать состояние ограничения.
      *
-     * <p>Проверка «мягкая»: на Android 13+, где app-op есть, читаем режим и
-     * считаем ограничением только явный {@code MODE_IGNORED}/{@code MODE_ERRORED}.
-     * Если система запретила чтение (SecurityException), честно отвечаем
-     * {@code null} — «неизвестно», и интерфейс не врёт ни в одну сторону.
+     * <p>На Android 13+ {@code ACCESS_RESTRICTED_SETTINGS} помечен системой как
+     * app-op с ограниченным чтением. Вызов {@code unsafeCheckOpNoThrow} из
+     * стороннего приложения заканчивается {@code SecurityException}
+     * {@code verifyIncomingOp}; это видно и в приложенном журнале. Добавлять
+     * {@code MANAGE_APP_OPS} нельзя — это привилегия системы. Поэтому не
+     * опрашиваем app-op вообще и не записываем ожидаемый отказ в «Диагностику».
+     * Точный статус после API 32 неизвестен; доступность службы подтверждается
+     * только самим Android после ручного включения.
      *
-     * @return TRUE — ограничение снято, FALSE — действует, null — неизвестно
+     * @return TRUE — до Android 13 ограничения нет; null — Android не даёт
+     *         обычному приложению прочитать его состояние
      */
-    static Boolean isUnrestricted(Context context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return Boolean.TRUE;
-        try {
-            ApplicationInfo ai = context.getPackageManager()
-                    .getApplicationInfo(context.getPackageName(), 0);
-            AppOpsManager ops = (AppOpsManager) context.getSystemService(Context.APP_OPS_SERVICE);
-            if (ops == null) return null;
-            int mode;
-            if (Build.VERSION.SDK_INT >= 31) {
-                mode = ops.unsafeCheckOpNoThrow(OP_ACCESS_RESTRICTED_SETTINGS, ai.uid,
-                        context.getPackageName());
-            } else {
-                mode = ops.checkOpNoThrow(OP_ACCESS_RESTRICTED_SETTINGS, ai.uid,
-                        context.getPackageName());
-            }
-            if (mode == AppOpsManager.MODE_ALLOWED) return Boolean.TRUE;
-            if (mode == AppOpsManager.MODE_IGNORED || mode == AppOpsManager.MODE_ERRORED) {
-                return Boolean.FALSE;
-            }
-            // MODE_DEFAULT: система ещё не выносила решение — считаем, что
-            // ограничение действует, иначе человек упрётся в серый переключатель.
-            return Boolean.FALSE;
-        } catch (Throwable t) {
-            Diagnostics.record(TAG + ".isUnrestricted", t);
-            return null;
-        }
+    static Boolean isUnrestricted() {
+        return stateForApi(Build.VERSION.SDK_INT);
+    }
+
+    /** Чистое правило для JVM-теста: после API 32 статус app-op не читаем. */
+    static Boolean stateForApi(int sdkInt) {
+        return sdkInt < Build.VERSION_CODES.TIRAMISU ? Boolean.TRUE : null;
     }
 
     /** Есть ли Shizuku в системе (установлен ли). */
@@ -106,8 +92,6 @@ final class RestrictedSettingsFix {
      */
     static int fixViaShizuku(Context context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return RESULT_NOT_NEEDED;
-        Boolean state = isUnrestricted(context);
-        if (Boolean.TRUE.equals(state)) return RESULT_NOT_NEEDED;
         if (!isShizukuInstalled(context)) return RESULT_NO_SHIZUKU;
         if (!ShizukuBridge.isConnected()) return RESULT_NO_SHIZUKU;
         if (!ShizukuBridge.requestPermission(60_000L)) return RESULT_NO_PERMISSION;
@@ -116,10 +100,8 @@ final class RestrictedSettingsFix {
             Diagnostics.record(TAG + ".runShell", new IllegalStateException("exit=" + code));
             return RESULT_COMMAND_FAILED;
         }
-        // Проверяем результат, а не верим коду возврата: appops может ответить
-        // нулём и ничего не изменить на кастомной прошивке.
-        Boolean after = isUnrestricted(context);
-        if (Boolean.FALSE.equals(after)) return RESULT_COMMAND_FAILED;
+        // Публичного чтения этого app-op нет: код 0 подтверждает запуск команды,
+        // но не позволяет приложению доказать, что прошивка изменила режим.
         return RESULT_OK;
     }
 
@@ -127,9 +109,9 @@ final class RestrictedSettingsFix {
     static String message(int result) {
         switch (result) {
             case RESULT_OK:
-                return "Ограничение снято через Shizuku. Теперь включите службу в спецвозможностях";
+                return "Команда выполнена через Shizuku. Вернитесь в спецвозможности и проверьте переключатель службы";
             case RESULT_NOT_NEEDED:
-                return "Ограничение уже снято — включайте службу Doxaiz";
+                return "Ограниченные настройки не применяются на этой версии Android";
             case RESULT_NO_SHIZUKU:
                 return "Shizuku не запущен: снять ограничение можно вручную или через ADB";
             case RESULT_NO_PERMISSION:
@@ -142,24 +124,19 @@ final class RestrictedSettingsFix {
         }
     }
 
-    /**
-     * Готовая ADB-команда для показа человеку.
-     *
-     * Нужна, потому что часть прошивок (например, Transsion) вообще не
-     * показывает пункт «Разрешить ограниченные настройки», и тогда ADB —
-     * единственный путь, кроме Shizuku.
-     */
+    /** Готовая ADB-команда для ручной попытки изменить app-op через shell. */
     static String adbCommand(String packageName) {
         return "adb shell appops set " + packageName + " ACCESS_RESTRICTED_SETTINGS allow";
     }
 
     /**
-     * Как поставить APK через ADB, чтобы ограничение не включилось вовсе.
+     * Команда альтернативной установки через ADB.
      *
-     * Это предпочтительнее {@link #adbCommand}: там мы уже после установки правим
-     * состояние app-op, а здесь нужное состояние просто не создаётся — система
-     * считает установку доверенной. Ограничение на установку сохраняем: `-r`
-     * обновляет поверх, данные и настройки не теряются.
+     * На некоторых версиях Android такой путь позволяет не попасть под
+     * ограничение, но это зависит от версии, установщика и прошивки. Публичного
+     * API для проверки результата у приложения нет. Флаг `-r` просит установить
+     * APK поверх и сохранить данные; Android всё равно может отказать, например
+     * при несовместимой подписи.
      */
     static String adbInstallCommand(String packageName) {
         return "adb install -r doxaiz-" + versionHint() + ".apk   # затем: "

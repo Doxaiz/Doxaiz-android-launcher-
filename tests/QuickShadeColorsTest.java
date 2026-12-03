@@ -29,11 +29,40 @@ public final class QuickShadeColorsTest {
     public static void main(String[] args) {
         int[] styles = {Prefs.STYLE_CLASSIC_DARK, Prefs.STYLE_CLASSIC_LIGHT,
                 Prefs.STYLE_SAKURA_JADE, Prefs.STYLE_CYBER_ANIME};
-        String[] names = {"графит", "светлая", "сакура", "кибер"};
+        String[] names = {"графит", "порцелан", "сакура", "киберпанк"};
         int graphiteSoft = 0;
         for (int i = 0; i < styles.length; i++) {
             GlassTheme t = GlassTheme.createResolved(styles[i], 1);
             check(t != null, "палитра строится: " + names[i]);
+
+            int activeSentinel = 0xFF123456;
+            int inactiveSentinel = 0xFF654321;
+            check(QuickShadeHelper.tileBackgroundForState(
+                            true, true, activeSentinel, inactiveSentinel) == activeSentinel,
+                    "известное активное состояние использует акцент: " + names[i]);
+            check(QuickShadeHelper.tileBackgroundForState(
+                            true, false, activeSentinel, inactiveSentinel) == inactiveSentinel,
+                    "известное выключенное состояние использует поверхность: " + names[i]);
+            check(QuickShadeHelper.tileBackgroundForState(
+                            false, true, activeSentinel, inactiveSentinel) == GlassTheme.SHADE_FIELD,
+                    "неизвестный статус не изображается выключенным: " + names[i]);
+            int inactiveText = GlassTheme.LIGHT_SURFACES
+                    ? GlassTheme.TEXT_PRIMARY : GlassTheme.TEXT_SECONDARY;
+            int unknownText = GlassTheme.LIGHT_SURFACES
+                    ? GlassTheme.TEXT_PRIMARY : 0xFFFFFFFF;
+            check(QuickShadeHelper.tileForegroundForState(true, true) == 0xFFFFFFFF,
+                    "активный глиф сохраняет контраст: " + names[i]);
+            check(QuickShadeHelper.tileForegroundForState(true, false) == inactiveText,
+                    "неактивный глиф использует цвет темы: " + names[i]);
+            check(QuickShadeHelper.tileForegroundForState(false, true) == unknownText,
+                    "неизвестное состояние использует цвет поверхности: " + names[i]);
+            check(textOn(QuickShadeHelper.tileForegroundForState(true, false),
+                            GlassTheme.TILE_INACTIVE) >= 4.5,
+                    "подпись выключенной плитки читается: " + names[i]);
+            check(textOn(QuickShadeHelper.tileForegroundForState(false, false),
+                            GlassTheme.SHADE_FIELD) >= 4.5,
+                    "неизвестная плитка читаема на нейтральном фоне: " + names[i]);
+
             if (styles[i] == Prefs.STYLE_CLASSIC_DARK) {
                 graphiteSoft = GlassTheme.ACCENT_SOFT_BG;
                 check(GlassTheme.ACCENT_SOFT_BG != 0, "у графита есть подложка акцента");

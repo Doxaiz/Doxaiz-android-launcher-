@@ -1300,10 +1300,17 @@ public final class DynamicBarHelper {
             int cur = prefs.getDynamicBarPosition();
             for (int i = 0; i < 3; i++) {
                 boolean sel = (i == cur);
-                // Выбранная кнопка залита акцентом (белая подпись читается), а
-                // невыбранная — мягкой подложкой темы: на светлой палитре
-                // тёмный литерал 0xFF28282E выглядел провалом в интерфейсе.
-                posBtns[i].setTextColor(sel ? Color.WHITE : GlassTheme.TEXT_PRIMARY);
+                // Выбранная кнопка залита ACCENT_BLUE, невыбранная — мягкой
+                // подложкой темы: на светлой палитре тёмный литерал 0xFF28282E
+                // выглядел провалом в интерфейсе.
+                // Подпись на выбранной берётся из accentForegroundColor(), а не
+                // белым литералом: ACCENT_BLUE светлый в трёх тёмных стилях
+                // (#B9A0FF, #91BCEB, #F0A4BE), и белый на нём давал 2,20 / 1,98 /
+                // 1,95:1 при пороге 4,5:1 для подписи 12,5 sp. Тот же helper
+                // даёт 5,29–9,08:1 во всех четырёх стилях (tests/ContrastTest).
+                posBtns[i].setTextColor(sel
+                        ? GlassTheme.accentForegroundColor()
+                        : GlassTheme.TEXT_PRIMARY);
                 posBtns[i].setBackground(GlassTheme.makeRoundedRect(
                         sel ? GlassTheme.ACCENT_BLUE : GlassTheme.SHADE_TILE_OFF, dp(12)));
             }

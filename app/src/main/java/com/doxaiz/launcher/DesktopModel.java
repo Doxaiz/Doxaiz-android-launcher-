@@ -290,6 +290,19 @@ public final class DesktopModel {
         return snapshotLocked();
     }
 
+    /**
+     * Точная раскладка из текущего состояния в памяти для пользовательского экспорта.
+     *
+     * {@link #save()} сохраняет асинхронно, поэтому читать сразу после него
+     * {@link Prefs#getDesktopJson()} может вернуть предыдущую раскладку. Экспорт
+     * не должен зависеть от гонки фоновой записи: сериализуем согласованный
+     * снимок прямо из модели. Это редкая операция по явному действию пользователя,
+     * а не горячий путь кадра.
+     */
+    synchronized String snapshotJsonForBackup() {
+        return snapshotLocked().toJson();
+    }
+
     private LayoutSnapshot snapshotLocked() {
         return new LayoutSnapshot(nextFolderSeq, initialized || hasContent(), dock, pages);
     }
@@ -1027,6 +1040,17 @@ public final class DesktopModel {
             for (DesktopItem item : p) {
                 if (item.type == DesktopItem.TYPE_APP && appKey.equals(item.appKey)) return true;
                 if (item.type == DesktopItem.TYPE_FOLDER && item.folderApps.contains(appKey)) return true;
+            }
+        }
+        return false;
+    }
+
+    /** Whether an app has its own page tile (not just a folder entry or dock slot). */
+    public boolean containsPageApp(String appKey) {
+        if (appKey == null || appKey.isEmpty()) return false;
+        for (List<DesktopItem> page : pages) {
+            for (DesktopItem item : page) {
+                if (item.type == DesktopItem.TYPE_APP && appKey.equals(item.appKey)) return true;
             }
         }
         return false;

@@ -16,9 +16,9 @@ import android.view.View;
 
 /**
  * Сверхлёгкий слой 2D-частиц (0 аллокаций в onDraw(), 60/90/120 FPS, без GPU-блюра):
- * - Сакура × Нефрит (Дунхуа): мягко кружащиеся лепестки сакуры и парящие золотые/нефритовые искры духовной ци.
- * - Кибер-Аниме Неон: голографические неоновые искры и тонкие световые штрихи (циан / сакура-неон / фиолет).
- * - Автоматическая пауза при сворачивании, выключении экрана, открытых оверлеях и режиме энергосбережения.
+ * - Сакура: лепестки, золотые и нефритовые искры, взятые из активной палитры.
+ * - Киберпанк и Порцелан: мягкие световые штрихи в цветах выбранных акцентов.
+ * - Автоматическая пауза при сворачивании, выключении экрана и энергосбережении.
  */
 public final class AnimeParticlesView extends View {
 
@@ -172,7 +172,7 @@ public final class AnimeParticlesView extends View {
             // 11 нежных лепестков сакуры + 6 золотых искр ци + 5 нефритовых искр ци
             k = (i < 11) ? KIND_PETAL : ((i < 17) ? KIND_QI_GOLD : KIND_QI_JADE);
         } else {
-            // Кибер-Аниме: циан-голограммы, сакура-неон и фиолетовые искры
+            // Акценты киберпанка и Порцелана: основной, второй и предупреждающий.
             k = i % 3;
         }
         kind[i] = k;
@@ -286,8 +286,10 @@ public final class AnimeParticlesView extends View {
 
             if (styleMode == Prefs.STYLE_SAKURA_JADE) {
                 if (k == KIND_PETAL) {
-                    // Нежный лепесток сакуры с лёгким жемчужным оттенком
-                    shapePaint.setColor(Color.argb(alpha, 252, 180, 214));
+                    // Лепестки берут розовый акцент активной темы.
+                    int petalColor = GlassTheme.ACCENT_BLUE;
+                    shapePaint.setColor(Color.argb(alpha, Color.red(petalColor),
+                            Color.green(petalColor), Color.blue(petalColor)));
                     canvas.save();
                     canvas.translate(px[i], py[i]);
                     canvas.rotate(angle[i]);
@@ -296,10 +298,12 @@ public final class AnimeParticlesView extends View {
                     canvas.drawPath(petalPath, shapePaint);
                     canvas.restore();
                 } else {
-                    // Золотые или нефритовые искры духовной ци
-                    int r = (k == KIND_QI_GOLD) ? 245 : 45;
-                    int g = (k == KIND_QI_GOLD) ? 196 : 212;
-                    int b = (k == KIND_QI_GOLD) ? 81  : 191;
+                    // Золотые или нефритовые искры духовной ци, в тонах Сакуры.
+                    int sparkColor = k == KIND_QI_GOLD
+                            ? GlassTheme.GOLD_ACCENT : GlassTheme.ACCENT_GREEN;
+                    int r = Color.red(sparkColor);
+                    int g = Color.green(sparkColor);
+                    int b = Color.blue(sparkColor);
                     glowPaint.setColor(Color.argb(alpha / 3, r, g, b));
                     canvas.drawCircle(px[i], py[i], size[i] * 1.65f, glowPaint);
 
@@ -312,10 +316,12 @@ public final class AnimeParticlesView extends View {
                     canvas.restore();
                 }
             } else {
-                // Кибер-Аниме Неон: циан (#00E5FF), сакура-неон (#FF4D8D), звёздный фиолет (#A855F7)
-                int r = (k == 0) ? 0   : (k == 1 ? 255 : 168);
-                int g = (k == 0) ? 229 : (k == 1 ? 77  : 85);
-                int b = (k == 0) ? 255 : (k == 1 ? 141 : 247);
+                // Частицы используют акценты выбранной темы, не отдельный набор цветов.
+                int particleColor = k == 0 ? GlassTheme.ACCENT_BLUE
+                        : (k == 1 ? GlassTheme.ACCENT_GREEN : GlassTheme.ACCENT_AMBER);
+                int r = Color.red(particleColor);
+                int g = Color.green(particleColor);
+                int b = Color.blue(particleColor);
                 glowPaint.setColor(Color.argb(alpha / 3, r, g, b));
                 canvas.drawCircle(px[i], py[i], size[i] * 1.5f, glowPaint);
 

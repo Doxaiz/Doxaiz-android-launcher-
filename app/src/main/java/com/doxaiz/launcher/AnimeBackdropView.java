@@ -66,6 +66,15 @@ public final class AnimeBackdropView extends View {
         return Math.max(1, sample);
     }
 
+    /**
+     * Цвет подложки под подписи рабочего стола. Они белые во всех палитрах,
+     * поэтому у светлого «Порцелана» виньетка и запасной фон остаются тёплыми,
+     * но тёмными; светлый цвет SHADE_BG здесь сделал бы белые подписи нечитаемыми.
+     */
+    static int backdropBaseColor(int styleMode, int paletteBackground) {
+        return styleMode == Prefs.STYLE_CLASSIC_LIGHT ? 0xFF18140F : paletteBackground;
+    }
+
     /** Чистые значения альфа-виньетки (верх, середина, низ) для выбранного уровня затемнения. */
     public static int[] computeScrimAlphas(int dimLevel) {
         return computeScrimAlphas(dimLevel, false);
@@ -262,9 +271,10 @@ public final class AnimeBackdropView extends View {
     private void rebuildScrimIfNeeded() {
         if (!scrimDirty || viewH <= 0) return;
         int[] a = computeScrimAlphas(dimLevel, wallpaperMode != Prefs.WALLPAPER_KURUMI_XIAOBAI);
-        int baseR = (styleMode == Prefs.STYLE_CYBER_ANIME) ? 6 : 7;
-        int baseG = (styleMode == Prefs.STYLE_CYBER_ANIME) ? 8 : 8;
-        int baseB = (styleMode == Prefs.STYLE_CYBER_ANIME) ? 22 : 16;
+        int scrimBase = backdropBaseColor(styleMode, GlassTheme.SHADE_BG);
+        int baseR = Color.red(scrimBase);
+        int baseG = Color.green(scrimBase);
+        int baseB = Color.blue(scrimBase);
 
         int cTop = Color.argb(a[0], baseR, baseG, baseB);
         int cMid = Color.argb(a[1], baseR, baseG, baseB);
@@ -296,7 +306,7 @@ public final class AnimeBackdropView extends View {
                 canvas.drawBitmap(bmp, drawMatrix, bmpPaint);
             } else {
                 // Быстрая тёмно-ночная подложка, пока фоновый поток декодирует Bitmap (<15мс)
-                canvas.drawColor(styleMode == Prefs.STYLE_CYBER_ANIME ? 0xFF060814 : 0xFF07080F);
+                canvas.drawColor(backdropBaseColor(styleMode, GlassTheme.SHADE_BG));
             }
         }
         canvas.drawRect(0f, 0f, viewW, viewH, scrimPaint);

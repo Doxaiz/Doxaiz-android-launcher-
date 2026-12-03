@@ -525,7 +525,7 @@ public final class ShadeSelfCheck {
                     .append(pct(r.surfaceShare)).append(" < ")
                     .append(pct(minSurfaceShare)).append("; ");
         }
-        boolean light = expectedStyle != Prefs.STYLE_CLASSIC_DARK;
+        boolean light = GlassTheme.LIGHT_SURFACES;
         if (light && r.averageLuma < MIN_AVERAGE_LUMA) {
             r.ok = false;
             r.problems.append("средняя яркость ").append(r.averageLuma)
@@ -595,10 +595,10 @@ public final class ShadeSelfCheck {
     /** Имя стиля строкой: число в отчёте ничего не говорит тому, кто его читает. */
     static String styleName(int style) {
         switch (style) {
-            case Prefs.STYLE_CLASSIC_LIGHT: return "светлая";
+            case Prefs.STYLE_CLASSIC_LIGHT: return "порцелан";
             case Prefs.STYLE_CLASSIC_DARK:  return "графит";
             case Prefs.STYLE_SAKURA_JADE:   return "сакура";
-            case Prefs.STYLE_CYBER_ANIME:   return "кибер";
+            case Prefs.STYLE_CYBER_ANIME:   return "киберпанк";
             default: return "стиль-" + style;
         }
     }

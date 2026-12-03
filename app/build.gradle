@@ -1,5 +1,8 @@
 plugins {
     id 'com.android.application'
+    // Профили (AUDIT §54): build-система кладёт baseline-prof.txt и
+    // startup-prof.txt в APK, ART компилирует эти методы заранее.
+    id 'androidx.baselineprofile'
 }
 
 android {
@@ -10,11 +13,10 @@ android {
         applicationId "com.doxaiz.launcher"
         minSdk 26
         targetSdk 34
-        // Нумерация начата заново с публичного релиза 1.0.0 (было 43 / 6.0-test).
-        // versionCode обязан быть меньше следующего релиза и больше нуля;
-        // сброс в 1 безопасен, пока публичного релиза не было.
-        versionCode 1
-        versionName "1.0.0"
+        // Публичное обновление после 1.0.0: Android видит versionCode 2.
+        // Для следующих публикаций versionCode должен строго увеличиваться.
+        versionCode 2
+        versionName "1.0.1"
     }
 
     buildTypes {
@@ -52,7 +54,28 @@ android {
     }
 }
 
+// Для AGP 8.2.2 startup-профиль обязателен, когда включена DEX-раскладка.
+// Проверяем файл до конфигурации плагина: обычная release-сборка без профиля
+// остаётся валидной, а после генерации/коммита профиль включает оптимизацию.
+// При генерации и сборке в CI это две отдельные команды Gradle, поэтому
+// повторная конфигурация увидит только что созданный файл.
+def hasGeneratedStartupProfile = file('src/main/generated/baselineProfiles/startup-prof.txt').isFile()
+
+baselineProfile {
+    // Источник обновляется вручную/в workflow по кнопке: генерация требует устройства.
+    saveInSrc = true
+    // На AGP 8.2 все варианты объединяются в src/main/generated/baselineProfiles/.
+    mergeIntoMain = true
+    // Не включаем оптимизацию, пока R8 не получит настоящий startup-prof.txt.
+    // Без файла R8 падает на :app:minifyReleaseWithR8 — прогон 45686563422.
+    dexLayoutOptimization = hasGeneratedStartupProfile
+}
+
 dependencies {
+    // ProfileInstaller устанавливает/передаёт ART упакованный профиль при
+    // установке APK вне Google Play, в том числе при sideload из GitHub Release.
+    implementation 'androidx.profileinstaller:profileinstaller:1.4.1'
+    baselineProfile project(':baselineprofile')
     // Без сторонних зависимостей в рантайме — минимальный размер APK и мгновенный отклик.
     testImplementation 'junit:junit:4.13.2'
     // F-18: настоящий org.json для JVM-тестов. В APK он не попадает — это

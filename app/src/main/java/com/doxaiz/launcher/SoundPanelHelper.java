@@ -321,10 +321,14 @@ public final class SoundPanelHelper {
         fLp.gravity = Gravity.BOTTOM;
         wrap.addView(fill, fLp);
 
-        final ImageView ico = VectorGlyphs.makeIconView(ctx, glyph, 18, Color.WHITE);
         // Иконка стоит на границе заливки: у неё своя подложка, иначе при громкости
         // около 50% половина глифа оказывается на заливке, половина — на треке.
         // Цвет подложки из палитры: 0xFF303642 на светлом треке был тёмным пятном.
+        // Сам глиф тоже из палитры, а не белым литералом: у «Порцелана»
+        // SHADE_TILE_OFF светлый (#E2D9CA), и белый на нём давал 1,40:1 —
+        // значок громкости исчезал. textPrimary на той же подложке даёт
+        // не хуже 11,87:1 во всех четырёх стилях (tests/ContrastTest.java).
+        final ImageView ico = VectorGlyphs.makeIconView(ctx, glyph, 18, theme.textPrimary);
         ico.setBackground(GlassTheme.makeCircle(GlassTheme.SHADE_TILE_OFF));
         FrameLayout.LayoutParams iLp = new FrameLayout.LayoutParams(dp(ctx, 18), dp(ctx, 18));
         iLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
@@ -390,7 +394,12 @@ public final class SoundPanelHelper {
         if (leftGap) lp.leftMargin = dp(ctx, 6);
         chip.setLayoutParams(lp);
 
-        ImageView iv = VectorGlyphs.makeIconView(ctx, glyph, 15, active ? Color.WHITE : theme.textSecondary);
+        // Глиф берёт то же поле палитры, что и подпись рядом (строка ниже): оба
+        // лежат на chipActiveBg, и расхождение между ними было бы дефектом в
+        // тот момент, когда у какого-то стиля chipActiveText перестанет быть
+        // белым. Сегодня у всех четырёх он 0xFFFFFFFF, так что вид не меняется.
+        ImageView iv = VectorGlyphs.makeIconView(ctx, glyph, 15,
+                active ? theme.chipActiveText : theme.textSecondary);
         LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(dp(ctx, 15), dp(ctx, 15));
         iLp.rightMargin = dp(ctx, 5);
         chip.addView(iv, iLp);

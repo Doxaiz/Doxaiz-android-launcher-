@@ -40,6 +40,12 @@ public final class ThemeLiteralBudgetTest {
             "SoundPanelHelper.java",
             "DynamicBarHelper.java",
             "DoxaizLockService.java",
+            // VectorGlyphs был в BUDGET с самого начала (§43), но не в этом
+            // списке, поэтому не сканировался: заявленный бюджет на
+            // «вырезанную» букву фонарика был мёртвой строкой. Добавлен —
+            // сейчас в файле ровно одна тёмная заливка, строка 687, та самая
+            // буква. Без этого второй литерал в VectorGlyphs прошёл бы зеленым.
+            "VectorGlyphs.java",
     };
 
     /**

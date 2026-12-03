@@ -58,7 +58,11 @@ public final class SilentCatchBudgetTest {
             {"LayoutImporter.java", 3},
             {"AnimeBackdropView.java", 2},
             {"AnimeParticlesView.java", 2},
-            {"BackupHelper.java", 2},
+            // Было 2, фактически 1 — и так уже в базовом коммите 95f38b8, а не
+            // после правок ветки. Тест сам печатает БЮДЖЕТ_МОЖНО_ПОНИЗИТЬ и
+            // объясняет почему: незакрытый запас со временем превращается в
+            // разрешение добавить новый немый catch.
+            {"BackupHelper.java", 1},
             {"BatteryInfoHelper.java", 2},
             {"DesktopModel.java", 2},
             {"SafeModeActivity.java", 2},
@@ -69,8 +73,17 @@ public final class SilentCatchBudgetTest {
             {"VectorGlyphs.java", 1},
     };
 
-    /** Общий потолок: сегодня 270, расти не должен. */
-    private static final int TOTAL_BUDGET = 268;
+    /**
+     * Общий потолок. Ровно равен сумме бюджетов по файлам и фактическому
+     * количеству — запаса нет ни там, ни там, поэтому новый немый catch
+     * упрётся и в свой файл, и в потолок.
+     *
+     * <p>Прежний комментарий утверждал «сегодня 270» при константе 268 и
+     * фактических 267: расхождение в обе стороны, то есть число в комментарии
+     * не соответствовало ни коду, ни факту. Проверено пересчётом по всем 48
+     * файлам каталога.
+     */
+    private static final int TOTAL_BUDGET = 267;
 
     private static int n;
 

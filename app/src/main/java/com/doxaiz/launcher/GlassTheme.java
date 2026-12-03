@@ -6,95 +6,80 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 
 /**
- * Центральная система тем и стилей Doxaiz (без GPU-блюра, 120 FPS):
- * - Сакура × Нефрит (Аниме × Дунхуа, по умолчанию): чернильно-ночной обсидиан, сакура-рубин,
- *   духовный нефрит, золотая луна и восточные уголки свитков сянься.
- * - Кибер-Аниме Неон (Токио / Sci-Fi): глубокий индиго, электрик-циан, сакура-неон, звёздный фиолет и HUD-скобы.
- * - Классический графит: чистый чёрный #000000, графит #242427, синий #2B8BFF и зелёный #22C55E.
+ * Центральная система тем Doxaiz: палитры отличаются не только акцентом, но и тоном поверхностей.
+ * - Графит: матовый сланец, стальной синий и мята.
+ * - Порцелан: тёплая светлая поверхность, чернильный текст и индиго.
+ * - Сакура: ночная слива, лепестковый розовый и мягкий нефрит с восточными уголками.
+ * - Киберпанк: чернильный индиго, ультрафиолет, лайм и угловые HUD-скобы.
  */
 public final class GlassTheme {
     // Живые цвета активного стиля (обновляются синхронно при вызове GlassTheme.create(...))
     public static volatile int ACTIVE_STYLE      = Prefs.STYLE_CLASSIC_DARK;
     public static volatile boolean ORNAMENTS_ON  = false;
 
-    public static volatile int SHADE_BG          = 0xFF07080F;
-    public static volatile int POPUP_BG          = 0xFF131523;
-    public static volatile int SURFACE_ELEVATED  = 0xFF171928;
-    public static volatile int TILE_ACTIVE_BLUE  = 0xFFD94680;
-    public static volatile int TILE_ACTIVE_GREEN = 0xFF14B8A6;
-    public static volatile int TILE_INACTIVE     = 0xFF1A1D2E;
-    public static volatile int TILE_SUB_BG       = 0xFF23273D;
-    public static volatile int NOTIF_CARD        = 0xFF181B2C;
-    public static volatile int SLIDER_TRACK      = 0xFF202438;
-    public static volatile int SLIDER_FILL       = 0xFFFFF8EC;
-    public static volatile int ACCENT_BLUE       = 0xFFE94D8A;
-    public static volatile int ACCENT_GREEN      = 0xFF2DD4BF;
-    public static volatile int ACCENT_RED        = 0xFFF43F5E;
-    public static volatile int ACCENT_AMBER      = 0xFFF5C451;
+    // Начальные значения соответствуют «Графиту»; createResolved() переключает весь набор атомарно по теме.
+    public static volatile int SHADE_BG          = 0xFF0C1116;
+    public static volatile int POPUP_BG          = 0xFF171D23;
+    public static volatile int SURFACE_ELEVATED  = 0xFF20272F;
+    public static volatile int TILE_ACTIVE_BLUE  = 0xFF315C92;
+    public static volatile int TILE_ACTIVE_GREEN = 0xFF276247;
+    public static volatile int TILE_INACTIVE     = 0xFF252C32;
+    public static volatile int TILE_SUB_BG       = 0xFF333B43;
+    /** Fixed page-marker colors with a dark plate/outline for arbitrary wallpapers. */
+    public static final int PAGE_INDICATOR_PLATE = 0xE60B1016;
+    public static final int PAGE_INDICATOR_BORDER = 0x99000000;
+    public static final int PAGE_HOME_BORDER = 0xCCFFFFFF;
+    /** Bright marker used on the dark wallpaper-label pill, independent of palette surfaces. */
+    public static final int WALLPAPER_NEW_APP_MARKER = 0xFF97EAB0;
+    public static volatile int NOTIF_CARD        = 0xFF1D242A;
+    public static volatile int SLIDER_TRACK      = 0xFF252D35;
+    public static volatile int SLIDER_FILL       = 0xFFF0F4F7;
+    public static volatile int ACCENT_BLUE       = 0xFF91BCEB;
+    public static volatile int ACCENT_GREEN      = 0xFF8AD0A7;
+    public static volatile int ACCENT_RED        = 0xFFFF8585;
+    public static volatile int ACCENT_AMBER      = 0xFFEFC46E;
     /**
      * Полупрозрачная подложка акцентного действия (плашка «Отменить»,
-     * чип стопки, поле быстрого ответа). Раньше эти места были залиты
-     * литералом 0x2E2B8BFF — синим графита, поэтому в Сакуре и Кибере
-     * плашки оставались чужими по цвету.
+     * чип стопки, поле быстрого ответа). В отличие от старого синего литерала
+     * подложка теперь меняет оттенок вместе с активной темой.
      */
-    public static volatile int ACCENT_SOFT_BG    = 0x262B8BFF;
-    public static volatile int SWITCH_ON         = 0xFF14B8A6;
-    public static volatile int SWITCH_OFF        = 0xFF33374E;
+    public static volatile int ACCENT_SOFT_BG    = 0x3091BCEB;
+    public static volatile int SWITCH_ON         = 0xFF358461;
+    public static volatile int SWITCH_OFF        = 0xFF3D4851;
     /**
-     * Кружок выключенного переключателя.
-     *
-     * Раньше везде был {@code Color.WHITE} литералом: на тёмной дорожке это
-     * правильно, на светлой {@code #CAD0D8} белый кружок сливался с дорожкой
-     * (контраст 1,5:1) и переключатель выглядел «пустым». Здесь кружок остаётся
-     * светлым на тёмных стилях и становится тёмным на светлом (см. LIGHT_SURFACES
-     * в начале create).
+     * Кружок выключенного переключателя: светлый на тёмных стилях и тёмный
+     * на светлой палитре (см. LIGHT_SURFACES в начале createResolved()).
      */
-    public static volatile int SWITCH_THUMB      = 0xFFF7F4F8;
+    public static volatile int SWITCH_THUMB      = 0xFFF7F8FA;
     /**
-     * Поверхности шторки светлые (тема «Классическая светлая»).
-     *
-     * Нужен для тех мест, где текст и иконки historically красились белым
-     * литералом: на светлой палитре белое на белом не читается. Читается здесь,
-     * а не в QuickShadeHelper, чтобы все проверки брали одно значение.
+     * Поверхности шторки светлые (тема «Порцелан»). Используется в местах,
+     * где исторически текст и иконки красились белым литералом.
      */
     public static volatile boolean LIGHT_SURFACES  = false;
 
-    /**
-     * Основной цвет текста/иконок на поверхностях шторки.
-     *
-     * В тёмных стилях текст светлый, в светлой палитре — тёмный (#151922).
-     * Отдельное статическое поле нужно потому, что шторка и статус-бар рисуются
-     * до того, как под рукой окажется экземпляр {@code GlassTheme}.
-     */
-    /**
-     * Поверхность карточек, полей поиска и строк внутри шторки.
-     *
-     * Исторически эти места красились литералами 0xFF1A1A1E / 0xFF1F1F24 /
-     * 0xFF2E2E34 прямо в {@code QuickShadeHelper} — на светлой палитре это
-     * давало чёрные карточки на белом фоне. Теперь цвет берётся отсюда.
-     */
-    public static volatile int SHADE_CARD        = 0xFF1A1A1E;
+    /** Цвет текста и глифов поверх ярких тематических заливок. */
+    public static int accentForegroundColor() {
+        return LIGHT_SURFACES ? 0xFFFFFFFF : 0xFF18181B;
+    }
+
+    /** Карточки, поля поиска и строки внутри шторки. */
+    public static volatile int SHADE_CARD        = 0xFF171E24;
     /** Поле ввода / неактивная круглая кнопка на шторке. */
-    public static volatile int SHADE_FIELD       = 0xFF1F1F24;
+    public static volatile int SHADE_FIELD       = 0xFF20272D;
     /** Выключенная круглая плитка быстрых действий. */
-    public static volatile int SHADE_TILE_OFF    = 0xFF2E2E34;
-    /**
-     * Синий для подписей на светлых плашках (#DCE3EC).
-     *
-     * Основной {@link #ACCENT_BLUE} на такой плашке даёт 4,09:1 — ниже порога
-     * обычного текста 4,5:1. Здесь 6,26:1, тон тот же.
-     */
-    public static volatile int ACCENT_BLUE_ON_SOFT = 0xFF2169CD;
-    public static volatile int TEXT_PRIMARY      = 0xFFF7F4F8;
-    public static volatile int TEXT_SECONDARY    = 0xC4DCE0F5;
-    public static volatile int TEXT_MUTED        = 0x8AA9B0D0;
-    public static volatile int DIVIDER           = 0x24F5C451;
-    public static volatile int ORNAMENT_COLOR    = 0x99F5C451;
-    public static volatile int ORNAMENT_ACCENT   = 0xCC2DD4BF;
-    public static volatile int GOLD_ACCENT       = 0xFFF5C451;
-    public static volatile int FOLDER_SCRIM      = 0xE2070914;
-    public static volatile int DRAWER_SEARCH_BG  = 0xFF191C2C;
-    public static volatile int CARD_BORDER_LIVE  = 0x3DF5C451;
+    public static volatile int SHADE_TILE_OFF    = 0xFF2B3238;
+    /** Цвет подписи на мягкой акцентной подложке; на каждом стиле свой. */
+    public static volatile int ACCENT_BLUE_ON_SOFT = 0xFFA6C9EF;
+    public static volatile int TEXT_PRIMARY      = 0xFFF2F5F7;
+    public static volatile int TEXT_SECONDARY    = 0xD0D6E0E8;
+    public static volatile int TEXT_MUTED        = 0xC0B7C1CB;
+    public static volatile int DIVIDER           = 0x263D4B58;
+    public static volatile int ORNAMENT_COLOR    = 0x00000000;
+    public static volatile int ORNAMENT_ACCENT   = 0x00000000;
+    public static volatile int GOLD_ACCENT       = 0xFFEFC46E;
+    public static volatile int FOLDER_SCRIM      = 0xE606080C;
+    public static volatile int DRAWER_SEARCH_BG  = 0xFF1B2228;
+    public static volatile int CARD_BORDER_LIVE  = 0x2FB2C1CE;
 
     public final int styleMode;
     public final boolean ornamentsEnabled;
@@ -102,6 +87,17 @@ public final class GlassTheme {
     public final int overlayBgColor;
     public final int cardBgColor;
     public final int cardBorderColor;
+    /**
+     * Не подключены: ни одно место в репозитории не читает эти два поля
+     * (проверено поиском по всем .java, включая тесты). Поверхности папок
+     * сейчас берут литералы — {@code 0xCC232328} для сквиркла иконки папки и
+     * {@code 0x4432343C} для плитки «+ Добавить» в MainActivity, — а не палитру.
+     * Контраст от этого не страдает: обе поверхности лежат за FOLDER_SCRIM
+     * (86–90 % непрозрачности), худший случай на белых обоях 11,76:1.
+     * Поля оставлены и помечены, чтобы читатель палитры не считал папки
+     * тематическими; удаление требует правки конструктора в четырёх палитрах.
+     * См. docs/maintenance/AUDIT.md §59, находка F-25.
+     */
     public final int folderBgColor;
     public final int folderBorderColor;
     public final int pillBgColor;
@@ -126,6 +122,12 @@ public final class GlassTheme {
     public final int switchTrackOn;
     public final int switchThumb;
     public final int ornamentColor;
+    /**
+     * Не читается: палитры передают сюда статический {@code ORNAMENT_ACCENT},
+     * но потребители декоративных рамок берут тот же статик напрямую, а не
+     * поле экземпляра. Вместе с {@code folderBgColor} и {@code folderBorderColor}
+     * это 3 из 31 {@code public final int} поля палитры без читателей (§59, F-25).
+     */
     public final int ornamentAccentColor;
     public final int sectionIconColor;
 
@@ -237,13 +239,10 @@ public final class GlassTheme {
      *
      * <h3>Про ornamentsRequested</h3>
      * Раньше третий аргумент {@code create(...)} молча игнорировался, а внутри
-     * стояло жёсткое {@code false} — поэтому декоративные уголки (свитки Дунхуа
-     * в Сакуре, HUD-скобы в Кибер-Аниме) не рисовались никогда, хотя для них
-     * готово всё: цвета {@code ORNAMENT_*}, {@link AnimeStyleDrawable} и
-     * настройка {@code Prefs.isAnimeOrnamentsEnabled()}. Настройка и параметр
-     * были мёртвыми, а стили теряли ровно ту деталь, которая отличает их от
-     * «просто скруглённого прямоугольника». Теперь запрос уважается; у
-     * классического графита уголков нет по определению (там нет и цвета).
+     * стояло жёсткое {@code false} — поэтому уголки «Сакуры» и HUD-скобы
+     * «Киберпанка» не рисовались, хотя для них готовы цвета {@code ORNAMENT_*},
+     * {@link AnimeStyleDrawable} и настройка {@code Prefs.isAnimeOrnamentsEnabled()}.
+     * Теперь запрос уважается; у Графита и Порцелана декоративных рамок нет.
      */
     static GlassTheme createResolved(int safeStyle, int opacityLevel, boolean ornamentsRequested) {
         boolean orn = ornamentsRequested && safeStyle != 3;
@@ -261,316 +260,290 @@ public final class GlassTheme {
         // Числа стилей намеренно захардкожены (Prefs.STYLE_* = 3/0/1/2):
         // так расчёт не зависит от Prefs и работает в unit-тестах.
         if (safeStyle == 3) { // STYLE_CLASSIC_LIGHT
-            // Светлая шторка: поверхности светлые, значит и подписи на них должны
-            // быть тёмными. Раньше здесь оставались тёмные поверхности «до аудита
-            // контраста», из-за чего светлая тема выглядела незавершённой (шторка
-            // была чёрной). Пороги посчитаны в tests/ContrastTest.java:
-            //   белый текст на ACCENT_BLUE #2169CD — 5,29:1,
-            //   на ACCENT_GREEN #167746 — 5,58:1,
-            //   TEXT_PRIMARY #151922 на TILE_INACTIVE #E6E9EF — 14,46:1,
-            //   TEXT_MUTED #5A6675 на SHADE_BG #F2F3F6 — 5,27:1,
-            //   TEXT_SECONDARY #4F5968 на SHADE_BG — 6,39:1.
-            SHADE_BG = 0xFFF2F3F6; POPUP_BG = 0xFFFFFFFF;
-            SURFACE_ELEVATED = 0xFFE8EAF0; TILE_ACTIVE_BLUE = 0xFF2169CD;
-            TILE_ACTIVE_GREEN = 0xFF167746; TILE_INACTIVE = 0xFFE6E9EF;
-            TILE_SUB_BG = 0xFFDCE3EC; NOTIF_CARD = 0xF2FFFFFF;
-            SLIDER_TRACK = 0xFFCAD0D8; SLIDER_FILL = 0xFF2169CD;
+            // Порцелан: тёплый фарфор, чернильный текст и спокойный индиго.
+            SHADE_BG = 0xFFF7F4EC; POPUP_BG = 0xFFFFFEFA;
+            SURFACE_ELEVATED = 0xFFF0ECE3; TILE_ACTIVE_BLUE = 0xFF2169CD;
+            TILE_ACTIVE_GREEN = 0xFF167746; TILE_INACTIVE = 0xFFEAE5DA;
+            TILE_SUB_BG = 0xFFDED6C9; NOTIF_CARD = 0xF2FFFEFA;
+            SLIDER_TRACK = 0xFFD4D0C6; SLIDER_FILL = 0xFF2169CD;
             ACCENT_BLUE = 0xFF2169CD; ACCENT_GREEN = 0xFF167746;
             ACCENT_RED = 0xFFBD2737; ACCENT_AMBER = 0xFF8A5A00;
             ACCENT_SOFT_BG = 0x222169CD;
-            SWITCH_ON = 0xFF167746; SWITCH_OFF = 0xFFCAD0D8;
-            // Кружок выключенного переключателя — тёмный: белый на #CAD0D8 давал 1,5:1.
+            SWITCH_ON = 0xFF167746; SWITCH_OFF = 0xFFCBC6BA;
             SWITCH_THUMB = 0xFF3C4654;
-            // Подписи: непрозрачные, а не полупрозрачные белые — на светлом фоне
-            // 0xB3FFFFFF давал 1,8:1.
-            TEXT_SECONDARY = 0xFF4F5968;
-            TEXT_MUTED = 0xFF5A6675;
-            DIVIDER = 0x1F0B1220; ORNAMENT_COLOR = 0; ORNAMENT_ACCENT = 0;
+            TEXT_SECONDARY = 0xFF504A41;
+            TEXT_MUTED = 0xFF60584E;
+            DIVIDER = 0x1F352D20; ORNAMENT_COLOR = 0; ORNAMENT_ACCENT = 0;
             GOLD_ACCENT = 0xFF8A5A00; FOLDER_SCRIM = 0xDC050608;
-            DRAWER_SEARCH_BG = 0xFFE6E8EC; CARD_BORDER_LIVE = 0x26313744;
+            DRAWER_SEARCH_BG = 0xFFEDE9E0; CARD_BORDER_LIVE = 0x2D665B4D;
             LIGHT_SURFACES = true;
-            TEXT_PRIMARY = 0xFF151922; // тот же, что textPrimary светлой палитры
-            SHADE_CARD    = 0xFFEDEFF3;
-            SHADE_FIELD   = 0xFFE6E9EF;
-            SHADE_TILE_OFF = 0xFFDCE3EC;
+            TEXT_PRIMARY = 0xFF201E1A;
+            SHADE_CARD    = 0xFFF1EEE6;
+            SHADE_FIELD   = 0xFFE9E4D8;
+            SHADE_TILE_OFF = 0xFFE2D9CA;
             ACCENT_BLUE_ON_SOFT = 0xFF174E9A;
             return new GlassTheme(
                     safeStyle, false,
-                    argb(24, 0, 0, 0),
-                    0xFFF2F3F6,
-                    0xFFFFFFFF,
-                    0xFFD5D9E0,
-                    0xE6F3F4F6,
-                    0xFFD5D9E0,
-                    0xFFE8EAF0,
-                    0xFFD5D9E0,
-                    0xFFE8EAF0,
+                    argb(22, 0, 0, 0),
+                    0xFFF7F4EC,
+                    0xFFFFFEFA,
+                    0xFFDED8CC,
+                    0xE6F5F1E7,
+                    0xFFD7D0C5,
+                    0xFFF0ECE3,
+                    0xFFD7D0C5,
+                    0xFFEDE9E0,
                     0xFF2169CD,
                     0xFF2169CD,
                     0xFFFFFFFF,
-                    0xFFFAFBFC,
-                    0xFFD5D9E0,
-                    0xFFDADDE4,
-                    0xFF151922,
-                    0xFF4F5968,
-                    // 0xFF697383 на подложке #F2F3F6 давал 4,32:1, а на пилюле
-                    // #E8EAF0 — 3,99:1. 0xFF5A6675 — 5,27 и 4,86:1.
-                    0xFF5A6675,
+                    0xFFFFFEFA,
+                    0xFFDCD5C9,
+                    0x1F352D20,
+                    0xFF201E1A,
+                    0xFF504A41,
+                    0xFF625C53,
                     0xFF167746,
                     0x22167746,
-                    0xFFFFFFFF,
-                    argb(86, 255, 255, 255),
+                    0xFF2169CD,
+                    argb(90, 32, 30, 26),
                     0xFF167746,
                     0xFFBD2737,
-                    0xFFCAD0D8,
+                    0xFFCBC6BA,
                     0xFF167746,
                     0xFFFFFFFF,
-                    0, 0, 0xFF2169CD
+                    0, 0, 0xFF174E9A
             );
         }
 
         if (safeStyle == 1) { // STYLE_CYBER_ANIME
             LIGHT_SURFACES    = false;
-            // Кибер: светлый циан-белый на тёмных поверхностях.
-            TEXT_PRIMARY      = 0xFFE9FBFF;
-            SHADE_CARD        = 0xFF121A33;
-            SHADE_FIELD       = 0xFF101A2E;
-            SHADE_TILE_OFF    = 0xFF1B2440;
-            ACCENT_BLUE_ON_SOFT = 0xFF00D4FF;
-            SHADE_BG          = 0xFF060814;
-            POPUP_BG          = 0xFF0E1326;
-            SURFACE_ELEVATED  = 0xFF131932;
-            TILE_ACTIVE_BLUE  = 0xFF0284C7;
-            TILE_ACTIVE_GREEN = 0xFFDB2777;
-            TILE_INACTIVE     = 0xFF151C36;
-            TILE_SUB_BG       = 0xFF1D2748;
-            NOTIF_CARD        = 0xFF121830;
-            SLIDER_TRACK      = 0xFF18223D;
-            SLIDER_FILL       = 0xFFE6FBFF;
-            ACCENT_BLUE       = 0xFF00D4FF;
-            ACCENT_GREEN      = 0xFFFF4D8D;
-            ACCENT_RED        = 0xFFFF3366;
-            ACCENT_AMBER      = 0xFFA855F7;
-            ACCENT_SOFT_BG    = 0x2600D4FF;
-            SWITCH_ON         = 0xFF00C2FF;
-            SWITCH_OFF        = 0xFF283354;
-            SWITCH_THUMB      = 0xFFE6FBFF;
-            TEXT_SECONDARY    = 0xC4D4E6FF;
-            TEXT_MUTED        = 0xC8A8C4F0;
-            DIVIDER           = 0x2600E5FF;
-            ORNAMENT_COLOR    = 0x9900E5FF;
-            ORNAMENT_ACCENT   = 0xCCFF4D8D;
-            GOLD_ACCENT       = 0xFF00E5FF;
-            FOLDER_SCRIM      = 0xE6050817;
-            DRAWER_SEARCH_BG  = 0xFF121830;
-            CARD_BORDER_LIVE  = 0x4500E5FF;
+            // Киберпанк: чернильный индиго, ультрафиолет и кислотный лайм.
+            TEXT_PRIMARY      = 0xFFF7F5FF;
+            SHADE_CARD        = 0xFF17172B;
+            SHADE_FIELD       = 0xFF202039;
+            SHADE_TILE_OFF    = 0xFF272641;
+            ACCENT_BLUE_ON_SOFT = 0xFFD0C2FF;
+            SHADE_BG          = 0xFF0B0B18;
+            POPUP_BG          = 0xFF141426;
+            SURFACE_ELEVATED  = 0xFF1B1C31;
+            TILE_ACTIVE_BLUE  = 0xFF4D3C86;
+            TILE_ACTIVE_GREEN = 0xFF3F6529;
+            TILE_INACTIVE     = 0xFF18182B;
+            TILE_SUB_BG       = 0xFF25243C;
+            NOTIF_CARD        = 0xFF171728;
+            SLIDER_TRACK      = 0xFF24243B;
+            SLIDER_FILL       = 0xFFF3EEFF;
+            ACCENT_BLUE       = 0xFFB9A0FF;
+            ACCENT_GREEN      = 0xFFB7DB61;
+            ACCENT_RED        = 0xFFFF7386;
+            ACCENT_AMBER      = 0xFFFFD166;
+            ACCENT_SOFT_BG    = 0x30B9A0FF;
+            SWITCH_ON         = 0xFF6651A3;
+            SWITCH_OFF        = 0xFF30304B;
+            SWITCH_THUMB      = 0xFFF3EEFF;
+            TEXT_SECONDARY    = 0xD4D8D4F5;
+            TEXT_MUTED        = 0xC7B5B4D1;
+            DIVIDER           = 0x3D9C7BFF;
+            ORNAMENT_COLOR    = 0xB39C7BFF;
+            ORNAMENT_ACCENT   = 0xCCB7DB61;
+            GOLD_ACCENT       = 0xFFB7DB61;
+            FOLDER_SCRIM      = 0xE6070713;
+            DRAWER_SEARCH_BG  = 0xFF17172B;
+            CARD_BORDER_LIVE  = 0x4D9C7BFF;
 
             return new GlassTheme(
                     safeStyle, orn,
-                    argb(18, 6, 8, 22),
-                    argb(overlayA, 6, 8, 20),
-                    argb(cardA, 16, 22, 42),
-                    argb(70, 0, 229, 255),
-                    argb(clampLocal(206 + d, 148, 244), 14, 20, 40),
-                    argb(96, 0, 229, 255),
-                    argb(pillA, 18, 25, 48),
-                    argb(78, 0, 229, 255),
-                    argb(36, 120, 190, 255),
-                    // Белый текст на 0xFF0284C7 давал 4,10:1 — ниже порога для
-                    // подписи чипа. 0xFF0369A1 — 5,93:1 и тот же бирюзовый тон.
-                    0xFF0369A1,
-                    0xFF00E5FF,
+                    argb(18, 8, 7, 20),
+                    argb(overlayA, 11, 11, 24),
+                    argb(cardA, 23, 22, 44),
+                    argb(76, 156, 123, 255),
+                    argb(clampLocal(206 + d, 148, 244), 19, 18, 38),
+                    argb(96, 156, 123, 255),
+                    argb(pillA, 25, 23, 47),
+                    argb(78, 156, 123, 255),
+                    argb(36, 158, 125, 255),
+                    0xFF4E3A83,
+                    0xFFB9A0FF,
                     0xFFFFFFFF,
-                    argb(252, 12, 16, 32),
-                    argb(84, 0, 229, 255),
-                    0x2600E5FF,
-                    0xFFF8FCFF,
-                    0xC4D4E6FF,
-                    0xC8A8C4F0,
-                    0xFF00D4FF,
-                    0x3000D4FF,
-                    0xFF00E5FF,
-                    argb(92, 180, 225, 255),
-                    0xFF00E5FF,
-                    0xFFFF3366,
-                    0xFF283354,
-                    0xFF00C2FF,
-                    0xFFFFFFFF,
+                    argb(252, 16, 15, 34),
+                    argb(84, 156, 123, 255),
+                    0x3D9C7BFF,
+                    0xFFF7F5FF,
+                    0xD4D8D4F5,
+                    0xC7B5B4D1,
+                    0xFFB9A0FF,
+                    0x30B9A0FF,
+                    0xFFB7DB61,
+                    argb(92, 205, 213, 235),
+                    0xFFB7DB61,
+                    0xFFFF7386,
+                    0xFF30304B,
+                    0xFF6651A3,
+                    0xFFF3EEFF,
                     ORNAMENT_COLOR,
                     ORNAMENT_ACCENT,
-                    0xFF00E5FF
+                    0xFFB7DB61
             );
         }
 
         if (safeStyle == 2) { // STYLE_CLASSIC_DARK
             LIGHT_SURFACES    = false;
-            // Графит: белый текст на чёрном, как было.
-            TEXT_PRIMARY      = 0xFFFFFFFF;
-            SHADE_CARD        = 0xFF1A1A1E;
-            SHADE_FIELD       = 0xFF1F1F24;
-            SHADE_TILE_OFF    = 0xFF2E2E34;
-            // На тёмной плашке светлый синий читается лучше акцента.
-            ACCENT_BLUE_ON_SOFT = 0xFF93C5FD;
+            // Графит: матовый сланец с холодным стальным синим и мягкой мятой.
+            TEXT_PRIMARY      = 0xFFF2F5F7;
+            SHADE_CARD        = 0xFF171E24;
+            SHADE_FIELD       = 0xFF20272D;
+            SHADE_TILE_OFF    = 0xFF2B3238;
+            ACCENT_BLUE_ON_SOFT = 0xFFA6C9EF;
             cardA = clampLocal(216 + d, 152, 248);
             pillA = clampLocal(222 + d, 160, 250);
             overlayA = clampLocal(244 + d / 3, 212, 255);
-            SHADE_BG          = 0xFF000000;
-            POPUP_BG          = 0xFF1C1C1E;
-            SURFACE_ELEVATED  = 0xFF1A1A1E;
-            TILE_ACTIVE_BLUE  = 0xFF2B8BFF;
-            TILE_ACTIVE_GREEN = 0xFF22C55E;
-            TILE_INACTIVE     = 0xFF242427;
-            TILE_SUB_BG       = 0xFF38383C;
-            NOTIF_CARD        = 0xFF2A2A2D;
-            SLIDER_TRACK      = 0xFF2C2C2E;
-            SLIDER_FILL       = 0xFFFFFFFF;
-            ACCENT_BLUE       = 0xFF2B8BFF;
-            ACCENT_GREEN      = 0xFF22C55E;
-            ACCENT_RED        = 0xFFEF4444;
-            ACCENT_AMBER      = 0xFFF59E0B;
-            ACCENT_SOFT_BG    = 0x252B8BFF;
-            SWITCH_ON         = 0xFF22C55E;
-            SWITCH_OFF        = 0xFF3E3E44;
-            SWITCH_THUMB      = 0xFFFFFFFF;
-            TEXT_SECONDARY    = 0xB3FFFFFF;
-            TEXT_MUTED        = 0x80FFFFFF;
-            DIVIDER           = 0x1AFFFFFF;
+            SHADE_BG          = 0xFF0C1116;
+            POPUP_BG          = 0xFF171D23;
+            SURFACE_ELEVATED  = 0xFF20272F;
+            TILE_ACTIVE_BLUE  = 0xFF315C92;
+            TILE_ACTIVE_GREEN = 0xFF276247;
+            TILE_INACTIVE     = 0xFF252C32;
+            TILE_SUB_BG       = 0xFF333B43;
+            NOTIF_CARD        = 0xFF1D242A;
+            SLIDER_TRACK      = 0xFF252D35;
+            SLIDER_FILL       = 0xFFF0F4F7;
+            ACCENT_BLUE       = 0xFF91BCEB;
+            ACCENT_GREEN      = 0xFF8AD0A7;
+            ACCENT_RED        = 0xFFFF8585;
+            ACCENT_AMBER      = 0xFFEFC46E;
+            ACCENT_SOFT_BG    = 0x3091BCEB;
+            SWITCH_ON         = 0xFF358461;
+            SWITCH_OFF        = 0xFF3D4851;
+            SWITCH_THUMB      = 0xFFF7F8FA;
+            TEXT_SECONDARY    = 0xD0D6E0E8;
+            TEXT_MUTED        = 0xC0B7C1CB;
+            DIVIDER           = 0x263D4B58;
             ORNAMENT_COLOR    = 0x00000000;
             ORNAMENT_ACCENT   = 0x00000000;
-            GOLD_ACCENT       = 0xFFFBBF24;
-            FOLDER_SCRIM      = 0xDC050608;
-            DRAWER_SEARCH_BG  = 0xFF222226;
-            CARD_BORDER_LIVE  = 0x26FFFFFF;
+            GOLD_ACCENT       = 0xFFEFC46E;
+            FOLDER_SCRIM      = 0xE606080C;
+            DRAWER_SEARCH_BG  = 0xFF1B2228;
+            CARD_BORDER_LIVE  = 0x2FB2C1CE;
 
             return new GlassTheme(
                     safeStyle, false,
                     argb(24, 0, 0, 0),
-                    argb(overlayA, 0, 0, 0),
-                    argb(cardA, 36, 36, 39),
-                    argb(38, 255, 255, 255),
-                    argb(clampLocal(204 + d, 146, 242), 34, 34, 38),
-                    argb(62, 255, 255, 255),
-                    argb(pillA, 38, 38, 42),
-                    argb(54, 255, 255, 255),
+                    argb(overlayA, 12, 17, 22),
+                    argb(cardA, 29, 35, 41),
+                    argb(50, 178, 193, 207),
+                    argb(clampLocal(204 + d, 146, 242), 26, 31, 36),
+                    argb(68, 178, 193, 207),
+                    argb(pillA, 31, 38, 44),
+                    argb(58, 178, 193, 207),
                     argb(30, 255, 255, 255),
-                    // 0xFF2B8BFF под белым текстом давал 3,37:1 — ниже порога
-                    // 4,5:1 для мелкого текста. 0xFF2563EB даёт 5,17:1 и остаётся
-                    // узнаваемо синим.
-                    0xFF2563EB,
-                    // Рамка светлее заливки: заливка тёмная (под белый текст), а
-                    // выбранный чип на пилюле показывает рамка — 5,99–6,69:1.
-                    0xFF60A5FA,
+                    0xFF315C92,
+                    0xFF84B8ED,
                     0xFFFFFFFF,
-                    argb(252, 24, 24, 27),
-                    argb(46, 255, 255, 255),
-                    argb(26, 255, 255, 255),
-                    0xFFFFFFFF,
-                    argb(190, 214, 214, 220),
-                    // 132/255 белого-серого давало 2,62:1 на карточке —
-                    // подсказки почти не читались. 0xC0 с более светлым
-                    // оттенком — 4,63–5,69:1.
-                    0xC0B0B0B8,
-                    0xFF22C55E,
-                    argb(38, 34, 197, 94),
-                    0xFFFFFFFF,
-                    argb(86, 255, 255, 255),
-                    0xFF22C55E,
-                    // 0xFFEF4444 на карточке 36/36/39 давал 4,11:1 — «Удалить
-                    // приложение» читалось хуже остальных пунктов меню.
-                    // 0xFFF87171 — 5,60:1 на той же карточке.
-                    0xFFF87171,
-                    argb(64, 255, 255, 255),
-                    0xFF22C55E,
-                    0xFFFFFFFF,
+                    argb(252, 23, 28, 33),
+                    argb(46, 178, 193, 207),
+                    0x263D4B58,
+                    0xFFF2F5F7,
+                    0xD0D6E0E8,
+                    0xC0B7C1CB,
+                    0xFF91BCEB,
+                    0x3091BCEB,
+                    0xFF84B8ED,
+                    argb(86, 230, 238, 244),
+                    0xFF8AD0A7,
+                    0xFFFF8585,
+                    0xFF3D4851,
+                    0xFF358461,
+                    0xFFF7F8FA,
                     0,
                     0,
-                    0xFF60A5FA
+                    0xFF84B8ED
             );
         }
 
         LIGHT_SURFACES    = false;
-        // Сакура: почти белый тёплый (argb(252,12,16,32) из палитры).
-        TEXT_PRIMARY      = 0xFFF7F8FA;
-        SHADE_CARD        = 0xFF1A1A1E;
-        SHADE_FIELD       = 0xFF1F1F24;
-        SHADE_TILE_OFF    = 0xFF2E2E34;
-        // По умолчанию (0): STYLE_SAKURA_JADE — Синтез Аниме × Дунхуа (Ночной сакура-нефрит и золотая луна)
-        SHADE_BG          = 0xFF07080F;
-        POPUP_BG          = 0xFF131523;
-        SURFACE_ELEVATED  = 0xFF171928;
-        TILE_ACTIVE_BLUE  = 0xFFD94680;
-        TILE_ACTIVE_GREEN = 0xFF14B8A6;
-        TILE_INACTIVE     = 0xFF1A1D2E;
-        TILE_SUB_BG       = 0xFF23273D;
-        NOTIF_CARD        = 0xFF181B2C;
-        SLIDER_TRACK      = 0xFF202438;
-        SLIDER_FILL       = 0xFFFFF8EC;
-        ACCENT_BLUE       = 0xFFE94D8A;
-        ACCENT_GREEN      = 0xFF2DD4BF;
-        ACCENT_RED        = 0xFFF43F5E;
-        ACCENT_AMBER      = 0xFFF5C451;
-        ACCENT_SOFT_BG    = 0x26E94D8A;
-        SWITCH_ON         = 0xFF14B8A6;
-        SWITCH_OFF        = 0xFF33374E;
-        SWITCH_THUMB      = 0xFFF7F4F8;
-        TEXT_SECONDARY    = 0xC4DCE0F5;
-        TEXT_MUTED        = 0xBCA9B0D0;
-        DIVIDER           = 0x24F5C451;
-        ORNAMENT_COLOR    = 0x99F5C451;
-        ORNAMENT_ACCENT   = 0xCC2DD4BF;
-        GOLD_ACCENT       = 0xFFF5C451;
-        FOLDER_SCRIM      = 0xE2070914;
-        DRAWER_SEARCH_BG  = 0xFF191C2C;
-        CARD_BORDER_LIVE  = 0x42F5C451;
+        // Сакура: тёплая ночная слива, лепестковый розовый и приглушённый нефрит.
+        TEXT_PRIMARY      = 0xFFFFF6F2;
+        SHADE_CARD        = 0xFF281A23;
+        SHADE_FIELD       = 0xFF30212B;
+        SHADE_TILE_OFF    = 0xFF362833;
+        ACCENT_BLUE_ON_SOFT = 0xFFF2A7C2;
+        SHADE_BG          = 0xFF1B1018;
+        POPUP_BG          = 0xFF281621;
+        SURFACE_ELEVATED  = 0xFF31202C;
+        TILE_ACTIVE_BLUE  = 0xFF843B5E;
+        TILE_ACTIVE_GREEN = 0xFF286755;
+        TILE_INACTIVE     = 0xFF261A23;
+        TILE_SUB_BG       = 0xFF382B35;
+        NOTIF_CARD        = 0xFF261923;
+        SLIDER_TRACK      = 0xFF31242E;
+        SLIDER_FILL       = 0xFFFFF2E9;
+        ACCENT_BLUE       = 0xFFF0A4BE;
+        ACCENT_GREEN      = 0xFF8AD3B3;
+        ACCENT_RED        = 0xFFFF8A82;
+        ACCENT_AMBER      = 0xFFE6BF74;
+        ACCENT_SOFT_BG    = 0x30F0A4BE;
+        SWITCH_ON         = 0xFF35806B;
+        SWITCH_OFF        = 0xFF54434F;
+        SWITCH_THUMB      = 0xFFFFF6F2;
+        TEXT_SECONDARY    = 0xD4F4DEE5;
+        TEXT_MUTED        = 0xCCD5BCC7;
+        DIVIDER           = 0x29E6BF74;
+        ORNAMENT_COLOR    = 0xB3E6BF74;
+        ORNAMENT_ACCENT   = 0xCC8AD3B3;
+        GOLD_ACCENT       = 0xFFE6BF74;
+        FOLDER_SCRIM      = 0xE60C060B;
+        DRAWER_SEARCH_BG  = 0xFF281923;
+        CARD_BORDER_LIVE  = 0x4DE6BF74;
 
         return new GlassTheme(
                 safeStyle, orn,
-                argb(14, 7, 8, 16),
-                argb(overlayA, 7, 8, 16),
-                argb(cardA, 22, 24, 38),
-                argb(66, 245, 196, 81),
-                argb(clampLocal(206 + d, 148, 244), 20, 23, 38),
-                argb(88, 245, 196, 81),
-                argb(pillA, 24, 27, 44),
-                argb(74, 245, 196, 81),
-                argb(34, 255, 228, 240),
-                // Белый текст на 0xFFD94680 давал 4,09:1. 0xFFC22A6E —
-                // 5,45:1, оттенок сакуры сохранён.
-                0xFFC22A6E,
-                0xFFF5C451,
+                argb(14, 12, 5, 9),
+                argb(overlayA, 27, 15, 23),
+                argb(cardA, 41, 24, 34),
+                argb(70, 230, 167, 188),
+                argb(clampLocal(206 + d, 148, 244), 36, 20, 29),
+                argb(88, 230, 167, 188),
+                argb(pillA, 45, 26, 38),
+                argb(74, 230, 167, 188),
+                argb(34, 255, 219, 231),
+                0xFF843B5E,
+                0xFFF0A4BE,
                 0xFFFFFFFF,
-                argb(252, 18, 20, 34),
-                argb(78, 245, 196, 81),
-                0x24F5C451,
-                0xFFFFFDF8,
-                0xC4DCE0F5,
-                0xBCA9B0D0,
-                0xFF2DD4BF,
-                0x302DD4BF,
-                0xFFF5C451,
-                argb(92, 255, 238, 210),
-                0xFF2DD4BF,
-                0xFFF43F5E,
-                0xFF33374E,
-                0xFF14B8A6,
-                0xFFFFFFFF,
+                argb(252, 34, 19, 28),
+                argb(80, 230, 167, 188),
+                0x29E6BF74,
+                0xFFFFF6F2,
+                0xD4F4DEE5,
+                0xCCD5BCC7,
+                0xFFF0A4BE,
+                0x30F0A4BE,
+                0xFFE6BF74,
+                argb(92, 255, 230, 220),
+                0xFF8AD3B3,
+                0xFFFF8A82,
+                0xFF54434F,
+                0xFF35806B,
+                0xFFFFF6F2,
                 ORNAMENT_COLOR,
                 ORNAMENT_ACCENT,
-                0xFFF5C451
+                0xFFE6BF74
         );
     }
 
-    /** Возвращает название стиля на русском языке. */
+    /** Возвращает короткое русское название выбранной палитры. */
     public static String getStyleTitle(int styleMode) {
-        int safe = Prefs.sanitizeVisualStyle(styleMode);
-        if (safe == Prefs.STYLE_CYBER_ANIME) return "Кибер-Аниме Неон";
-        if (safe == Prefs.STYLE_CLASSIC_DARK) return "Классический графит";
-        return "Сакура × Нефрит (Дунхуа)";
+        switch (Prefs.sanitizeVisualStyle(styleMode)) {
+            case Prefs.STYLE_CLASSIC_LIGHT: return "Порцелан";
+            case Prefs.STYLE_SAKURA_JADE: return "Сакура";
+            case Prefs.STYLE_CYBER_ANIME: return "Киберпанк";
+            case Prefs.STYLE_CLASSIC_DARK:
+            default: return "Графит";
+        }
     }
 
     /**
-     * Создаёт стилизованную карточку / попап с декоративными уголками свитков (Дунхуа) или HUD-скобами (Кибер-Аниме),
-     * либо чистый скруглённый прямоугольник в классическом режиме / при выключенных рамках.
+     * Создаёт тематическую карточку: восточные уголки для Сакуры, HUD-скобы
+     * для Киберпанка или чистый прямоугольник для Графита и Порцелана.
      */
     public static Drawable makeStyledCard(
             Context ctx,
@@ -679,6 +652,20 @@ public final class GlassTheme {
         GradientDrawable d = new GradientDrawable();
         d.setShape(GradientDrawable.OVAL);
         d.setColor(fillColor);
+        return d;
+    }
+
+    /**
+     * Dotted indicators sit directly on the wallpaper, so a bare fill cannot keep
+     * its edge on a matching extreme. The outline carries the contrast instead.
+     */
+    public static GradientDrawable makeCircle(int fillColor, int strokeColor, int strokePx) {
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(GradientDrawable.OVAL);
+        d.setColor(fillColor);
+        if (strokePx > 0) {
+            d.setStroke(strokePx, strokeColor);
+        }
         return d;
     }
 }
