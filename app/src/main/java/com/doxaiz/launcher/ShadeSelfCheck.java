@@ -331,15 +331,63 @@ public final class ShadeSelfCheck {
 
     /** Проверка каталога: тот же кадр, но с окна активности. */
     static void evaluateScreen(Activity activity, String screen, int expectedStyle) {
+        evaluateScreen(activity, screen, expectedStyle, 0);
+    }
+
+    /**
+     * @param attempt номер попытки. Экран может быть уже показан, но ещё не
+     *                разложен: тогда в кадре есть фон и нет подписей, а проверка
+     *                тёмного текста честно сообщает «подписи остались белыми»
+     *                там, где их просто ещё не существует. Раньше здесь был
+     *                один снимок через фиксированную паузу, и именно так
+     *                возник однократный сбой из §71.
+     *
+     *                <p>Признак готовности структурный — в иерархии есть хотя бы
+     *                одна видимая разложенная подпись. Поэтому повтор не может
+     *                скрыть настоящий дефект контраста: разложенная белая
+     *                подпись на светлом фоне всё равно провалит проверку, и
+     *                после трёх попыток будет честный СБОЙ.
+     */
+    private static void evaluateScreen(final Activity activity, final String screen,
+                                       final int expectedStyle, final int attempt) {
         if (activity == null) return;
         try {
             View decor = activity.getWindow() != null
                     ? activity.getWindow().getDecorView() : null;
+            if (decor != null && !hasLaidOutText(decor) && attempt < 3) {
+                decor.postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        evaluateScreen(activity, screen, expectedStyle, attempt + 1);
+                    }
+                }, 300L);
+                return;
+            }
             evaluateView(activity, decor, screen, expectedStyle, true, "decorView активности");
         } catch (Throwable t) {
             writeNamed(activity, screen, "СБОЙ\nисключение при снятии кадра: "
                     + t.getClass().getSimpleName() + ": " + t.getMessage());
         }
+    }
+
+    /**
+     * Есть ли в иерархии хотя бы одна видимая разложенная подпись.
+     *
+     * <p>Нужно как признак «кадр уже нарисован», а не как проверка результата:
+     * ждать по времени ненадёжно (§71), а ждать по доле тёмного текста означало
+     * бы повтор до зелёного результата, то есть маскировку дефекта.
+     */
+    private static boolean hasLaidOutText(View v) {
+        if (v instanceof android.widget.TextView) {
+            return v.isShown() && v.getWidth() > 0 && v.getHeight() > 0;
+        }
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                if (hasLaidOutText(g.getChildAt(i))) return true;
+            }
+        }
+        return false;
     }
 
     private static void evaluate(Activity activity, QuickShadeHelper shade, int expectedStyle) {
