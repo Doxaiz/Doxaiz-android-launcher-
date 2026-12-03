@@ -70,7 +70,18 @@ final class InstallSource {
         }
     }
 
-    /** Классификация метаданных установщика для API 30–32 и JVM-тестов. */
+    /**
+     * Классификация метаданных установщика для API 30–32 и JVM-тестов.
+     *
+     * <p>Lint помечает {@code PACKAGE_SOURCE_UNSPECIFIED} как поле из API 33, но
+     * это {@code static final int}, то есть константа времени компиляции: javac
+     * встраивает её значение в наш class-файл, обращения к полю платформы в
+     * рантайме не происходит, и на API 26 падать нечему. Официальное описание
+     * проверки InlinedApi говорит ровно это: такие константы «копируются в
+     * class-файлы вместо ссылки, поэтому значение доступно и на старых
+     * устройствах». См. AUDIT §72.
+     */
+    @android.annotation.SuppressLint("InlinedApi")
     static int classify(String installing, String initiating, String originating) {
         return classify(installing, initiating, originating,
                 PackageInstaller.PACKAGE_SOURCE_UNSPECIFIED);

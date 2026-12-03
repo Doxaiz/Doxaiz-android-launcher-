@@ -1059,6 +1059,13 @@ public final class QuickShadeHelper {
         return readSystemBarDimen("navigation_bar_height");
     }
 
+    // getIdentifier помечен как нерекомендуемый, потому что вместо него обычно
+    // есть R.foo.bar. Здесь такой замены нет в принципе: «status_bar_height» и
+    // «navigation_bar_height» — dimen-ресурсы самой платформы (пакет "android"),
+    // а не наши, поэтому в нашем R их не существует. Вызов обёрнут в try/catch
+    // с возвратом 0, то есть на прошивке без ресурса панель просто не получит
+    // отступа. См. AUDIT §72.
+    @android.annotation.SuppressLint("DiscouragedApi")
     private int readSystemBarDimen(String name) {
         try {
             int resId = activity.getResources().getIdentifier(name, "dimen", "android");

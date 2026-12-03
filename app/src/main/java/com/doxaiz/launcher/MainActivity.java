@@ -342,6 +342,15 @@ public class MainActivity extends Activity implements AppRepository.Listener {
      * обычная: фильтры (ACTION_BATTERY_CHANGED, RINGER_MODE_CHANGED, USER_PRESENT)
      * отправляет только система, так что неявный экспорт не создаёт угрозы.
      */
+    // Lint требует флаг у двухаргументного вызова, но не может его проверить:
+    // IntentFilter собирается в рантайме. Требование Android 14 здесь не
+    // возникает — оба приёмника слушают только защищённые широковещательные
+    // действия (ACTION_BATTERY_CHANGED, RINGER_MODE_CHANGED,
+    // ACTION_USER_PRESENT), а система бросает SecurityException лишь когда в фильтре есть
+    // незащищённое действие. Проверено по манифесту AOSP
+    // (core/res/AndroidManifest.xml, 682 элемента <protected-broadcast>):
+    // все три действия там объявлены. См. AUDIT §72.
+    @android.annotation.SuppressLint("UnspecifiedRegisterReceiverFlag")
     private void registerSystemReceiver(BroadcastReceiver receiver, IntentFilter filter) {
         // RECEIVER_NOT_EXPORTED появился только в API 33. Раньше на ветке «26–32»
         // стоял Context.RECEIVER_EXPORTED, которого до 33 не существует: обращение
