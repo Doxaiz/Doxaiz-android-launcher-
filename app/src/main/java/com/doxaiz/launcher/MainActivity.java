@@ -7984,7 +7984,7 @@ public class MainActivity extends Activity implements AppRepository.Listener {
             // Подсвеченная карточка превью — SURFACE_ELEVATED, и основной акцент
             // на ней даёт 4,40:1 (ниже порога текста 4,5). Для подписи на мягкой
             // подложке в теме есть отдельный, более тёмный синий.
-            pLbl.setTextColor(active ? GlassTheme.ACCENT_BLUE_ON_SOFT : theme.textMuted);
+            pLbl.setTextColor(active ? GlassTheme.ACCENT_BLUE_ON_SOFT : GlassTheme.TEXT_MUTED);
             pLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
             pLbl.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             LinearLayout.LayoutParams plLp = new LinearLayout.LayoutParams(
@@ -7996,8 +7996,8 @@ public class MainActivity extends Activity implements AppRepository.Listener {
             TextView cLbl = new TextView(this);
             final boolean isHomePage = (pageIdx == getEffectiveHomePageIndex());
             cLbl.setText(isHomePage ? ("Главный • " + itemCount + " эл.") : (itemCount == 0 ? "Пусто" : itemCount + " эл."));
-            cLbl.setTextColor(isHomePage ? theme.accentGreen
-                    : (active ? GlassTheme.ACCENT_BLUE_ON_SOFT : theme.textMuted));
+            cLbl.setTextColor(isHomePage ? GlassTheme.ACCENT_GREEN
+                    : (active ? GlassTheme.ACCENT_BLUE_ON_SOFT : GlassTheme.TEXT_MUTED));
             cLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.2f);
             inner.addView(cLbl);
 
@@ -8010,7 +8010,7 @@ public class MainActivity extends Activity implements AppRepository.Listener {
             homeBtn.setBackground(GlassTheme.makeGlassRect(
                     this,
                     isHomePage ? GlassTheme.SWITCH_ON : GlassTheme.SHADE_TILE_OFF,
-                    isHomePage ? theme.accentGreen : theme.cardBorderColor,
+                    isHomePage ? GlassTheme.ACCENT_GREEN : theme.cardBorderColor,
                     11f, 0.8f
             ));
             ImageView homeIco = VectorGlyphs.makeIconView(
@@ -9767,7 +9767,7 @@ public class MainActivity extends Activity implements AppRepository.Listener {
         TextView btn = new TextView(this);
         btn.setText(ok ? "Готово" : "Включить");
         btn.setTextColor(ok
-                ? (GlassTheme.LIGHT_SURFACES ? theme.textPrimary : theme.accentGreen)
+                ? (GlassTheme.LIGHT_SURFACES ? theme.textPrimary : GlassTheme.ACCENT_GREEN)
                 : GlassTheme.accentForegroundColor());
         btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         btn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
