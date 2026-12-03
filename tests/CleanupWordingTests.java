@@ -119,7 +119,13 @@ public final class CleanupWordingTests {
         String[] rows = src.split("\n");
         for (int i = 0; i < rows.length; i++) {
             if (isComment(rows[i])) continue;
-            if (rows[i].toLowerCase(java.util.Locale.ROOT).contains(needle)) out.add(i + 1);
+            // Обе стороны приводятся к нижнему регистру. Раньше строка приводилась,
+            // а искомый фрагмент нет, поэтому фрагменты с заглавной буквы
+            // («Очистить список недавних в Doxaiz») не находились никогда: проверка
+            // обязательной формулировки была невыполнима, а запреты с заглавной
+            // буквы, наоборот, не срабатывали. Нашлось только в CI (§68).
+            if (rows[i].toLowerCase(java.util.Locale.ROOT)
+                    .contains(needle.toLowerCase(java.util.Locale.ROOT))) out.add(i + 1);
         }
         return out;
     }
