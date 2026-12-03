@@ -5354,6 +5354,11 @@ public final class QuickShadeHelper {
         return max;
     }
 
+    // Тот же случай, что и в readSystemBarDimen: «config_screenBrightnessSettingMaximum»
+    // — целочисленный ресурс платформы (пакет "android"), в нашем R его нет,
+    // поэтому замены на R.foo.bar не существует. Обёрнуто в try/catch, при
+    // неудаче максимум остаётся 255. См. AUDIT §72.
+    @android.annotation.SuppressLint("DiscouragedApi")
     private int readMaxSystemBrightness(int currentRaw) {
         if (cachedMaxBrightness < 255) {
             int cfg = 255;

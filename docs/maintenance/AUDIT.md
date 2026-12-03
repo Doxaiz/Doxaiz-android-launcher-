@@ -6353,7 +6353,12 @@ upstream «Reduce unnecessary desktop rebuilds».
 срабатывает на `Context#RECEIVER_NOT_EXPORTED` с тем же `minSdk 26`, а в
 `android/wear-os-samples` (issue 1392) разбор заканчивается рекомендацией
 `@SuppressLint("InlinedApi")` с комментарием, почему сравнение безопасно.
-Добавлено подавление с обоснованием.
+
+Мест использования константы в файле два — `detect(Context)` и
+`classify(String, String, String)`. Первое подавление было поставлено только на
+`classify`, и прогон CI после правки показал второе срабатывание на строке 62.
+Закрыты оба. Урок тот же, что в §68: подавление по одному вхождению не закрывает
+проверку, пока не перечислены все вхождения.
 
 ### 72.3 `QuickShadeHelper.java:1064` — `getIdentifier`
 
@@ -6361,8 +6366,13 @@ upstream «Reduce unnecessary desktop rebuilds».
 Здесь замены нет в принципе: `status_bar_height` и `navigation_bar_height` —
 dimen-ресурсы самой платформы (пакет `"android"`), в нашем `R` их не существует.
 Документация проверки перечисляет способы подавления, включая аннотацию, а в
-чужих проектах (Capacitor, issue 6296) этот же вызов даёт тот же вывод. Вызов
-обёрнут в `try/catch` с возвратом 0. Добавлено подавление с обоснованием.
+чужих проектах (Capacitor, issue 6296) этот же вызов даёт тот же вывод.
+
+Вызовов `getIdentifier` в `QuickShadeHelper` тоже два: `readSystemBarDimen`
+(высота статус-панели и панели навигации) и `readMaxSystemBrightness`
+(`config_screenBrightnessSettingMaximum`). Оба берут ресурсы платформы, оба
+обёрнуты в `try/catch`. Первое подавление закрыло только первый вызов, второе
+срабатывание на строке 5362 показал прогон CI. Закрыты оба.
 
 ### 72.4 `AndroidManifest.xml:128` — избыточная метка
 

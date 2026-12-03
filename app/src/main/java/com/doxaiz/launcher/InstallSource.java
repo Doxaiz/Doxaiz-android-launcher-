@@ -49,6 +49,11 @@ final class InstallSource {
     }
 
     /** Источник установки этого приложения. */
+    // То же, что и в {@link #classify(String, String, String)}: константа
+    // PACKAGE_SOURCE_UNSPECIFIED встраивается в class-файл на этапе компиляции,
+    // поэтому обращения к полю платформы в рантайме нет и на API 30–32 это
+    // безопасно. См. AUDIT §72.
+    @android.annotation.SuppressLint("InlinedApi")
     static int detect(Context context) {
         if (context == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             return SOURCE_UNKNOWN;
