@@ -41,7 +41,10 @@ public final class SilentCatchBudgetTest {
             {"QuickShadeHelper.java", 75},
             {"MainActivity.java", 27},
             {"DoxaizNotificationService.java", 20},
-            {"AppRepository.java", 18},
+            // §75: семь точек отрепозиторного уровня и мёртвые тапы теперь
+            // журналируются (bgQueue, registerCallback, profiles, activityList,
+            // launch, openAppInfo, launchShortcut) — 18 стало 11.
+            {"AppRepository.java", 11},
             {"NetworkQualityHelper.java", 18},
             {"DoxaizLockService.java", 12},
             {"Prefs.java", 10},
@@ -78,12 +81,10 @@ public final class SilentCatchBudgetTest {
      * количеству — запаса нет ни там, ни там, поэтому новый немый catch
      * упрётся и в свой файл, и в потолок.
      *
-     * <p>Прежний комментарий утверждал «сегодня 270» при константе 268 и
-     * фактических 267: расхождение в обе стороны, то есть число в комментарии
-     * не соответствовало ни коду, ни факту. Проверено пересчётом по всем 48
-     * файлам каталога.
+     * <p>Ранее: потолок 268 при фактических 267 (§63); затем конвертация семи
+     * точек AppRepository в журналируемые (§75) — факт 260.
      */
-    private static final int TOTAL_BUDGET = 267;
+    private static final int TOTAL_BUDGET = 260;
 
     private static int n;
 

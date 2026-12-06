@@ -88,7 +88,10 @@ public final class AppRepository {
         if (task == null || bgExecutor.isShutdown()) return;
         try {
             bgExecutor.execute(task);
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            // Задача молча выброшена из очереди: фоновый обработчик просто не
+            // выполнился — теперь это видно в журнале.
+            Diagnostics.record("AppRepository.bgQueue", t);
         }
     }
 
@@ -309,7 +312,10 @@ public final class AppRepository {
             try {
                 launcherApps.registerCallback(launcherCallback, mainHandler);
                 callbackRegistered = true;
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                // Без колбэка установка/удаление приложений невидимы для сетки
+                // навсегда — сбой уровня репозитория, а не одной плитки.
+                Diagnostics.record("AppRepository.registerCallback", t);
             }
         }
         reloadNow(null);
@@ -364,7 +370,10 @@ public final class AppRepository {
             if (userManager != null) {
                 try {
                     profiles = userManager.getUserProfiles();
-                } catch (Throwable ignored) {
+                } catch (Throwable t) {
+                    // Потеря профилей скрывает приложения другого пользователя,
+                    // запасной путь (singletonList) это маскирует — журналируем.
+                    Diagnostics.record("AppRepository.profiles", t);
                 }
             }
             if (profiles == null || profiles.isEmpty()) {
@@ -378,7 +387,10 @@ public final class AppRepository {
                     List<LauncherActivityInfo> list;
                     try {
                         list = launcherApps.getActivityList(null, profile);
-                    } catch (Throwable ignored) {
+                    } catch (Throwable t) {
+                        // Потеря всего списка приложений одного профиля: ранняя
+                        // версия «тихо» показывала пустую сетку — теперь видно.
+                        Diagnostics.record("AppRepository.activityList", t);
                         continue;
                     }
                     if (list == null) continue;
@@ -621,7 +633,10 @@ public final class AppRepository {
             }
             launcherApps.startMainActivity(entry.componentName, entry.userHandle, bounds, null);
             return true;
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            // Мёртвый тап по иконке при живом интерфейсе — то, что пользователь
+            // замечает первым и что раньше некому было диагностировать.
+            Diagnostics.record("AppRepository.launch", t);
             return false;
         }
     }
@@ -630,7 +645,8 @@ public final class AppRepository {
         if (launcherApps == null || entry == null) return;
         try {
             launcherApps.startAppDetailsActivity(entry.componentName, entry.userHandle, null, null);
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            Diagnostics.record("AppRepository.openAppInfo", t);
         }
     }
 
@@ -691,7 +707,8 @@ public final class AppRepository {
         try {
             launcherApps.startShortcut(si, null, null);
             return true;
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            Diagnostics.record("AppRepository.launchShortcut", t);
             return false;
         }
     }
