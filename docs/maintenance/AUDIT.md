@@ -67,7 +67,7 @@ lint-прогон (0 предупреждений), прогон `V52Tests` / `A
 | F-03 | P2 | Целостность данных | `BackupHelper.java:236` (+221–390) | Импорт бэкапа не транзакционный: Prefs мутируются до разбора `settings`, любая ошибка → `return false` при частично применённом состоянии | ✅ исправлено |
 | F-04 | P2 | Логика настроек | `Prefs.java:184–190, 198–203, 249–253, 745–750`; `DesktopPagerView.java:92–130, 217–220` | Семейство «замороженных» настроек: сеттеры игнорируют аргумент, геттеры возвращают константу, стили переходов — мёртвый код | ✅ исправлено |
 | F-05 | P2 | Производительность | `MainActivity.java` (38 прямых мест после §56) | Структурные и резервные пересборки остаются; метка «новое», бейджи, мультивыбор, папки и док имеют точечные пути | 🟡 частично (§35, §56) |
-| F-06 | P2 | Приватность/политика | `BackupHelper.java`; `AndroidManifest.xml:12` | Экспорт бэкапа и `QUERY_ALL_PACKAGES` требуют явного scope/обоснования | 🟡 экспорт закрыт в §55: приватные per-app поля только по выбору, импорт уважает `privacyIncluded`; остаётся декларация `QUERY_ALL_PACKAGES` при возможной публикации в Play |
+| F-06 | P2 | Приватность/политика | `BackupHelper.java`; `AndroidManifest.xml:12` | Экспорт бэкапа и `QUERY_ALL_PACKAGES` требуют явного scope/обоснования | 🟡 экспорт закрыт в §55: приватные per-app поля только по выбору, импорт уважает `privacyIncluded`; явная видимость сетки, значков и роли HOME объявлена блоком `<queries>`, так что на разрешение остаётся только запасной путь «ускорения» в MemoryHelper (§74); само разрешение — предмет Play Console, решение владельцу |
 | F-07 | P2 | Обработка ошибок | 247 × `catch (Throwable ignored)`; напр. `DesktopModel.java:150–155`, `AppRepository.java:437–445` | Массовое проглатывание исключений скрывает деградацию (иконки, импорт, бэкап) без диагностики | 🟡 частично: журнал в критичных точках (§14.2), храповик с бюджетом 267 на общий рост и отдельные проверки «сбой обязан быть записан» (§38.4, `SilentCatchBudgetTest`); массовая замена отвергнута с обоснованием |
 | F-08 | P3 | Логика | `DoxaizNotificationService.java:305–314` | Проверка доступа к уведомлениям по подстроке в `enabled_notification_listeners` → ложноположительный результат | ✅ исправлено |
 | F-09 | P3 | Сборка | `AndroidManifest.xml:3–9`; `app/build.gradle:13–14`; `build.sh:39–40` | Версия/`package`/`uses-sdk` заданы в трёх местах и расходятся | ✅ исправлено |
@@ -6496,3 +6496,82 @@ dimen-ресурсы самой платформы (пакет `"android"`), в 
 подписей, — но не превращает проверку в детерминированную. Если сбой
 повторится с тем же признаком при разложенных подписях, это уже настоящий
 дефект темы, и повтор его не скроет.
+
+---
+
+## 74. Видимость пакетов: явный `<queries>` вместо слепой зависимости от `QUERY_ALL_PACKAGES`
+
+### 74.1 Повод
+
+F-06 остаётся частичной: в манифесте объявлено `QUERY_ALL_PACKAGES`, и не было
+явного `<queries>`. Такое сочетание работает только пока разрешение выдано, и
+не оставляет запасного пути на случай отказа в Play. Разобрано по каждому
+месту кода, которое обращается к пакетам.
+
+### 74.2 Что реально зависит от видимости пакетов
+
+| Место | Вызов | Что видно без `QUERY_ALL_PACKAGES` и без `<queries>` |
+|---|---|---|
+| `AppRepository` (список сетки) | `LauncherApps.getActivityList(null, profile)` | Работает: `LauncherApps` — системный API для лаунчеров, разрешения не требует |
+| значок приложения из сетки | `getApplicationIcon(packageName)` по пакетам из `LauncherApps` | Невидимо: `PackageManager` возвращает только видимые пакеты → значки пустые |
+| роль HOME | `resolveActivity(MAIN + HOME, MATCH_DEFAULT_ONLY)` — `MainActivity` (`isDefaultLauncher`), `DoxaizLockService` (`isDoxaizDefaultLauncher`), `CrashGuard.findSystemLauncherPackage` | Невидимо → `null` → «лаунчер — не HOME» или «другой оболочки нет» |
+| поиск другой оболочки | `queryIntentActivities(MAIN + HOME)` — `CrashGuard.findAnyHome`, `LayoutImporter` (кандидаты на импорт) | Невидимо → пустой список → импорт невозможен, запасной выход некуда |
+| Shizuku | `getPackageInfo("moe.shizuku.privileged.api")` — `RestrictedSettingsFix.isShizukuInstalled` | Невидимо → `false` → путь Shizuku не предлагается никогда |
+| Net Optimizer | `getPackageInfo("com.doxaiz.netoptimizer")` — `NetworkQualityHelper.installedVersion` | Невидимо → `null` → в настройках «не установлен» при установленном |
+| метки в шторке | `getApplicationInfo(pkg, 0)` — `QuickShadeHelper.loadAppLabelCached` | Невидимо для произвольного отправителя уведомления; деградирует до имени пакета (обработчик `Throwable` возвращает `pkg`) |
+| **запасной путь «ускорения»** | `getInstalledApplications(0)` — `MemoryHelper`, когда репозиторий вернул `null` | **Неперечисляется ничего, кроме видимых**; крупнейший проигрыш от снятия разрешения, и выразить его через `<queries>` нельзя |
+
+Основной путь «ускорения» (список приложений из репозитория, затем `killBackgroundProcesses`)
+видимости не требует: кандидаты и так получены через `LauncherApps`.
+
+### 74.3 Правка
+
+В манифест добавлен блок `<queries>`:
+
+1. `intent MAIN/LAUNCHER` — видимость сетки, меток и значков;
+2. `intent MAIN/HOME` — видимость оболочек: `resolveActivity`/`queryIntentActivities`
+   с категорией `HOME` теперь возвращают результат и без `QUERY_ALL_PACKAGES`,
+   вместе с пакетами их провайдеров (`LayoutImporter` ходит `GET_PROVIDERS`
+   по найденным пакетам HOME — с `<queries>` они видимы);
+3. `<package android:name="moe.shizuku.privileged.api" />` и
+   `<package android:name="com.doxaiz.netoptimizer" />` — пакеты, адресуемые
+   по имени без intent-фильтра.
+
+Комментарий у `QUERY_ALL_PACKAGES` переписан: ранее он утверждал «отображение
+всех установленных приложений на Android 11+», теперь честно указывает, что
+ровно один потребитель остался — запасной путь `getInstalledApplications(0)`
+в `MemoryHelper` — и почему его нельзя выразить через `<queries>` (видимость
+запрашивается пакетами по имени, а перечисление всех произвольных пакетов
+невозможно без разрешения).
+
+Само разрешение **не снималось**: его удаление сузило бы запасной путь
+«ускорения» без возможности проверить на устройстве, а поведение
+`killBackgroundProcesses` и так ограничено (§ остаточные риски). Решение о
+снятии — за владельцем при публикации в Play Console, вместе с декларацией
+«Package visibility».
+
+### 74.4 Что это даёт
+
+Видимость сетки, значков, роли HOME и проверок Shizuku/Net Optimizer больше не
+зависит от запрещённого разрешения. Если Play откажет в `QUERY_ALL_PACKAGES`,
+достаточно удалить одну строку в манифесте и согласовать сужение запасного
+пути в `MemoryHelper` — это остаток F-06, и он больше не блокирует сборку.
+
+### 74.5 Проверка
+
+`AndroidManifest.xml` разобран как XML: 1 элемент `queries`, 2 группы `intent`,
+2 `package`, 16 `uses-permission`, `QUERY_ALL_PACKAGES` на месте. Установка и
+стабильный запуск проверяются CI-эмулятором; пиксельная самопроверка не
+затронута (манифест не влияет на отрисовку).
+
+### 74.6 Что осталось за рамками
+
+- Снятие `QUERY_ALL_PACKAGES` и сужение `MemoryHelper` — требует решения владельца и проверки на устройстве.
+- `QuickShadeHelper.loadAppLabelCached` для приложений, которые не видны ни
+  сетке, ни `<queries>`, показывает имя пакета вместо метки — принятый
+  компромисс, остаётся корректным после снятия разрешения.
+
+### 74.7 Источники
+
+- Документация по видимости пакетов (`<queries>`, `LauncherApps`, разрешение на видимость пакетов) — developer.android.com/training/package-visibility;
+- `app/src/main/AndroidManifest.xml`, `AppRepository.java` (`LauncherApps`), `MemoryHelper.java` (запасной путь `getInstalledApplications`), `CrashGuard.java`, `LayoutImporter.java`, `MainActivity.java` (`isDefaultLauncher`), `DoxaizLockService.java` (`isDoxaizDefaultLauncher`), `QuickShadeHelper.java` (`loadAppLabelCached`), `RestrictedSettingsFix.java` (`isShizukuInstalled`), `NetworkQualityHelper.java` (`installedVersion`) — все места перечислены в §74.2 с номерами строк на момент правки.
