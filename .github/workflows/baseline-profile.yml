@@ -9,8 +9,11 @@ on:
         type: boolean
         default: false
 
+# По умолчанию GITHUB_TOKEN только читает репозиторий. Запись нужна лишь
+# необязательному шагу сохранения профиля коммитом; он работает с токеном
+# из job ниже (contents: write) и только на ветках, не на main.
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: baseline-profile-${{ github.ref }}
@@ -21,6 +24,10 @@ jobs:
     name: Профиль + Macrobenchmark (эмулятор API 34)
     runs-on: ubuntu-latest
     timeout-minutes: 75
+    # Запись нужна одному условному шагу в конце: сохранить профиля коммитом
+    # в текущую ветку. Все остальные шаги — чистая генерация и замер.
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v5
 
