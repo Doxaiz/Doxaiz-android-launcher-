@@ -18,6 +18,21 @@
 # GitHub не скачиваются, а аннотации читаются через REST API.
 set -uo pipefail
 
+# set -u убивает bash на незаданной переменной мгновенно, оставляя пустой
+# failures.txt и никакой аннотации (так §78-блок обезьяны дал немой код 1 при
+# полностью рабочем приложении — три прогона CI ушли в красноту). EXIT-ловушка
+# срабатывает при любом выходе, включая гибель от set -u и SIGPIPE; флаг
+# NORMAL_EXIT выставляется только в штатных точках завершения, поэтому при
+# аварийной гибели аннотация с последней командой гарантированно появляется.
+NORMAL_EXIT=0
+on_script_exit() {
+    local rc=$?
+    if [ "$NORMAL_EXIT" != "1" ]; then
+        printf '::error title=эмулятор-скрипт::скрипт завершился без штатного итога (код %s); последняя команда: %s\n' "$rc" "$BASH_COMMAND" | cut -c1-700
+    fi
+}
+trap on_script_exit EXIT
+
 PKG="com.doxaiz.launcher"
 OUT="emulator-report"
 mkdir -p "$OUT"
@@ -565,6 +580,7 @@ fi
 if [ "${ONLY_CRASH_SCENARIO:-0}" = "1" ]; then
     # Второй проход: интересует только аварийный возврат выше.
     log "Итог (проход аварийного возврата)"
+    NORMAL_EXIT=1
     if [ -s "$OUT/failures.txt" ]; then
         echo "ПРОВЕРКА НЕ ПРОЙДЕНА:"
         cat "$OUT/failures.txt"
@@ -915,13 +931,18 @@ endlog
 #   MONKEY_EVENTS=500 MONKEY_SEED=42 bash .github/scripts/emulator-check.sh
 # --ignore-crashes/--ignore-timeouts собирают все падения, а не первое;
 # seed воспроизводит последовательность при разборе падения.
-case "${MONKEY_EVENTS:-0}" in
+# Значения по умолчанию задаём один раз здесь и дальше работаем с обычными
+# переменными: внутри case больше не нужны «${VAR:-0}», и ошибка «unbound
+# variable» класса set -u в этом блоке невозможна в принципе.
+MONKEY_EVENTS="${MONKEY_EVENTS:-0}"
+MONKEY_SEED="${MONKEY_SEED:-42}"
+case "$MONKEY_EVENTS" in
   ''|*[!0-9]*)
     : ;;
   *)
     if [ "$MONKEY_EVENTS" -gt 0 ]; then
-        log "Обезьянье тестирование (${MONKEY_EVENTS} событий, seed ${MONKEY_SEED:-42})"
-        if adb shell monkey -p "$PKG" --throttle 100 --ignore-crashes --ignore-timeouts --ignore-security-exceptions -s "${MONKEY_SEED:-42}" -v "$MONKEY_EVENTS" > "$OUT/monkey.txt" 2>&1; then
+        log "Обезьянье тестирование (${MONKEY_EVENTS} событий, seed $MONKEY_SEED)"
+        if adb shell monkey -p "$PKG" --throttle 100 --ignore-crashes --ignore-timeouts --ignore-security-exceptions -s "$MONKEY_SEED" -v "$MONKEY_EVENTS" > "$OUT/monkey.txt" 2>&1; then
             CRASH_N="$(grep -cE 'CRASH:|FATAL EXCEPTION|// CRASH' "$OUT/monkey.txt" || true)"
             note "обезьяна" "событий: $MONKEY_EVENTS, строк о падении: $CRASH_N"
         else
@@ -934,7 +955,7 @@ case "${MONKEY_EVENTS:-0}" in
             CRASH_LINE="$(grep -E 'CRASH:|FATAL EXCEPTION|// CRASH' "$OUT/monkey.txt" | head -1 | cut -c1-200)"
             report_fail "обезьянье тестирование нашло падение: $CRASH_LINE (полный лог: emulator-report/monkey.txt)"
         fi
-        summary "обезьяна" "MONKEY_EVENTS=$MONKEY_EVENTS seed=${MONKEY_SEED:-42}; лог monkey.txt — в артефакте"
+        summary "обезьяна" "MONKEY_EVENTS=$MONKEY_EVENTS seed=$MONKEY_SEED; лог monkey.txt — в артефакте"
     fi ;;
 esac
 
@@ -957,6 +978,7 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
         fi
     } >> "$GITHUB_STEP_SUMMARY"
 fi
+NORMAL_EXIT=1
 if [ -s "$OUT/failures.txt" ]; then
     echo "ПРОВЕРКА НЕ ПРОЙДЕНА:"
     cat "$OUT/failures.txt"
