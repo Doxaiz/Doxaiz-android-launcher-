@@ -173,6 +173,14 @@ public class LauncherChecksTest {
     }
 
     @Test
+    public void dependencyBudgetHolds() {
+        // §78: в рантайме у приложения одна библиотека (profileinstaller).
+        // Этот тест падает, когда кто-то «на минутку» добавляет стороннюю
+        // зависимость без записи в аудите.
+        run("DependencyBudgetTest", () -> DependencyBudgetTest.main(new String[0]));
+    }
+
+    @Test
     public void themeLiteralsStayInPalette() {
         // §43: храповик на тёмные заливки литералом. Пиксельная самопроверка
         // видит три экрана; этот тест видит и панель звука, и плашку

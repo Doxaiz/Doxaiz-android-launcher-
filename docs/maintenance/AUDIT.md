@@ -6718,3 +6718,233 @@ job наследовали правила по умолчанию репозит
   пиннинга — отдельным решением с обновлением всех строк целиком.
 - Секретов в CI по-прежнему нет; release-ключ не подключён; публикация
   выполняется только из `main` и только debug/релизными артефактами этого job.
+
+---
+
+## 78. Атлас способов проверки Doxaiz: инвентарь, каталог и порядок внедрения
+
+Запрос: «продолжи, ищи разные способы проверки и много примеров». Ниже —
+полная картина: что уже проверяется, какие методы существуют вне проекта,
+с примерами реализаций из документации и практики, и что имеет смысл
+внедрять (и в каком порядке).
+
+### 78.1 Что приложение уже проверяет (на 2026-11-16)
+
+| Слой | Что делает | Где |
+|---|---|---|
+| JVM-юнит-тесты | 116 проверок через `LauncherChecksTest` (плюс этот набор — §78.5, итого 117) | `./gradlew test`, зелёный 4/4 в CI |
+| Статические бюджеты | `SilentCatchBudgetTest` (260), `ThemeLiteralBudgetTest`, `UiClaimBudgetTest`, `DependencyBudgetTest` (новый, §78.5) | читают исходники напрямую |
+| Android Lint | ошибки валят сборку; предупреждения: 3 (осознанные, §72) | отдельная задача CI |
+| Пиксельная самопроверка | тёмный текст на светлом фоне, поверхности темы; ожидание по условию (§73) | `ShadeSelfCheck`, эмулятор API 34 |
+| Холодный старт | 3 прогона, медиана (последний замер: 2829 мс) | `MainActivity` публикует статистику, CI собирает |
+| Аварийный возврат | отдельный проход CI: «заводской лаунчер после двойного сбоя» | `ci.yml`, шаг аварийного возврата |
+| R8-release | release-сборка с R8 проверяется отдельно | отдельный шаг CI |
+| Подпись и целостность APK | `aapt2 dump badging` (пакет/версия), `apksigner verify --verbose`, sha256 | шаг «Проверить APK» |
+| Baseline-профили | генерация и сверка (отдельный workflow, вручную) | `baseline-profile.yml` |
+| Эмулятор | smoke + каталог + прокрутка + тёмная тема + ранние падения | `emulator-check.sh` |
+
+`zipalign` намеренно не проверяется: нативных библиотек нет, 16-КБ-страничное
+требование неприменимо.
+
+### 78.2 Каталог методов с примерами извне
+
+**Пиксельная регрессия (скриншот-тесты).** Roborazzi и Paparazzi работают без
+эмулятора: Roborazzi внутри Robolectric, с `@GraphicsMode(GraphicsMode.Mode.NATIVE)`;
+золотистые изображения коммитятся и сверяются в CI тем же раннером, что их
+записывал; полётный набор — тема × масштаб шрифта (пример матрицы: светлая и
+тёмная тема × 1.0/2.0, tablet-прогон — см. кейс Enadeag #2534, порог diff
+0.01). Источники: [Roborazzi guide (TestMuAI)](https://www.testmuai.com/blog/roborazzi/),
+[How Thumbtack moved 1,500 screenshot tests to Roborazzi](https://medium.com/thumbtack-engineering/how-we-moved-1-500-android-screenshot-tests-to-roborazzi-9a5247d61340),
+[mailcrane PR #619: goldens recorded on CI runner](https://github.com/mailcrane/mailcrane/pull/619).
+**В Doxaiz:** не применимо сейчас — UI строится кодом через `DesktopPagerView`,
+не через XML-Inflate, записывать goldens до стабилизации рендеринга (и §73
+только что исправлял «кадр до разложения») — перенос боли, а не проверка.
+Вердикт: вернуться после закрытия F-05.
+
+**Доступность (Espresso + Accessibility Test Framework).** Проверяет размер
+тач-цели (≥ 48 dp), контраст (4.5 обычного / 3.0 крупного), тексты для TalkBack,
+дублирующиеся дубликаты bounds и contrast — во время обычных кликов по иконкам.
+Пример включения: `AccessibilityChecks.enable().setRunChecksFromRootView(true)`
+в `@BeforeClass`; падение — с именем проверки и view. Источники:
+[документация Espresso/ATF](https://developer.android.com/training/testing/espresso/accessibility-checking),
+[разбор подключения (simplified.guide)](https://www.simplified.guide/espresso/accessibility-check-enable),
+[перечень правил (axelerant.com)](https://www.axelerant.com/blog/automated-accessibility-testing-techniques-for-native-mobile-apps).
+**В Doxaiz:** нет `androidTest`-инфраструктуры вовсе; добавление требует
+espresso-зависимостей, нового шага эмулятора и подавления известных нарушений
+(например, точек карусели меньше 48 dp — визуально они 8–10 dp). До этого
+вместо автоматики — ручная проверка на устройстве (Accessibility Scanner),
+что и так обязательно до релиза. Вердикт: не сейчас; кандидат №6.
+
+**Сквозные сценарии YAML (Maestro).** Потоки на `tapOn`/`assertVisible`,
+`--format junit` отдаёт отчёт, в CI он ставится на `reactivecircus/android-emulator-runner`
+ровно так, как уже настроен Doxaiz; `launchApp: clearState: true` лечит
+«протестировалось на остатках прошлой версии». Источники:
+[mobile-dev-inc/Maestro](https://github.com/mobile-dev-inc/maestro),
+[Maestro в CI (testingbot)](https://testingbot.com/resources/courses/maestro/ci-pipelines),
+[полный гайд (qaskills)](https://qaskills.sh/blog/maestro-mobile-testing-guide-2026).
+**В Doxaiz:** лучший кандидат на сценарий F-05 «перетаскивание иконки»:
+`swipe` в Maestro покрывает drag&drop без Espresso. Требует решения владельца
+(новый инструмент, новый источник флакинга). Вердикт: кандидат №2, снимает
+блокер «drag&drop не проверяется в CI».
+
+**Обезьянье тестирование (Application Exerciser Monkey).** Случайные события:
+касания, motion, системные клавиши; ключевое — воспроизводимость по seed
+(`-s`), `--throttle` задаёт ритм, `--ignore-crashes/--ignore-timeouts` собирают
+все падения, а не первое. Официальный ориентир по долям событий и отладке:
+[Android Developers, Monkey](https://developer.android.com/studio/test/other-testing-tools/monkey),
+практический разбор с рецептами CI:
+[Monkey testing practical guide](https://www.drizz.dev/post/monkey-testing-mobile-apps),
+разбор ANR/FATAL и фильтр `adb logcat -b crash`:
+[Mobile App Crash Testing](https://autosana.ai/blogs/mobile-app-crash-testing).
+**В Doxaiz:** внедрено опционально (§78.4): `MONKEY_EVENTS=500 MONKEY_SEED=42`
+включает прогон в `emulator-check.sh`; по умолчанию выключен — рабочий CI не
+меняется. Вердикт: кандидат №3, перед каждым релизом — 5000+ событий на
+истинном устройстве.
+
+**Матрица уровней API.** `strategy: matrix: api-level: [26, 30, 34]` с тем же
+`android-emulator-runner` — индустриальный стандарт; `x86_64`-образы API 26
+доступны, `google_atd`-образы поднимаются быстрее `google_apis`. Источники:
+[android-emulator-runner (GitHub Marketplace)](https://github.com/marketplace/actions/android-emulator-runner),
+[прогон инструментальных тестов на CI (ychescale9)](https://ychescale9.medium.com/running-android-instrumented-tests-on-ci-from-bitrise-io-to-github-actions-a611e57ce71f).
+**В Doxaiz:** только API 34; `minSdk 26` — потенциальное место для багов
+видимости пакетов (§74: `<queries>` правильно работает именно на API 26+).
+Удваивает/утраивает время CI. Вердикт: добавить API 26 после одобрения
+времени прогона владельцем; кандидат №4.
+
+**SBOM и запирание зависимостей.** Gradle dependency locking (`gradle.lockfile`,
+подлежит коммиту) + CycloneDX (`org.cyclonedx.bom`, агрегат по модулям) +
+OSV-Scanner по lockfile для CVE. Источники:
+[cyclonedx-gradle-plugin (README)](https://github.com/CycloneDX/cyclonedx-gradle-plugin),
+[SBOM для Android с запиранием (dev.to)](https://dev.to/shipmark/how-to-generate-an-sbom-for-an-android-app-gradle-dependency-locking-29a5).
+**В Doxaiz:** избыточно по содержанию — рантайм-зависимость одна
+(`androidx.profileinstaller:1.4.1`), тестовые — `junit:4.13.2`, `org.json:20240303`,
+инструменты профилей не попадают в APK. Ценность — только как release-артефакт.
+Вердикт: не внедрять сейчас; фиксация версий выполнена тестом §78.5. Источник
+для релизного чек-листа: §78.6, пункт 8.
+
+**Кадровость и фризы (dumpsys/JankStats/Macrobenchmark).** `adb shell dumpsys
+gfxinfo <pkg> framestats` даёт наносекундные метки по последним 120 кадрам;
+есть `dumpsys gfxinfo <pkg> reset` перед замером; JankStats внедрять не надо —
+это библиотека (ломает бюджет зависимостей). Источники:
+[dumpsys gfxinfo (Android Developers)](https://developer.android.com/tools/dumpsys),
+[разбор framestats (Programmer Sought)](https://www.programmersought.com/article/91104614549/),
+[анализ холодного старта и systrace (Android Developers)](https://developer.android.com/topic/performance/appstartup/analysis-optimization).
+**В Doxaiz:** макробенчмарк уже в проекте; ручной замер `framestats` при
+`apk`-проверке на телефоне — в релизном чек-листе. Вердикт: документировано,
+не автоматизировано.
+
+**Мобильный security-скан (MobSF).** Статический анализ APK/DEX, требует
+Docker-образа (~8 GB, желательно 20 GB диска); не подходит для быстрой CI.
+Источники: [MobSF (GitHub)](https://github.com/MobSF/Mobile-Security-Framework-MobSF),
+[mobsf.org](https://mobsf.org/).
+**В Doxaiz:** одноразовый прогон перед публикацией — разумно; в CI — нет.
+
+**Мутационное тестирование (PIT).** Для Android — форк `koral--/gradle-pitest-plugin`
+(AGP ≥ 8.5), чистый JVM — `info.solidsoft.pitest`; эталон из практики:
+1740 мутантов, 74 % убито, порог 71 %, `DEFAULTS`, 2 потока, ~2.5 мин; в PR —
+по изменённым классам. Источники:
+[koral--/gradle-pitest-plugin (GitHub)](https://github.com/koral--/gradle-pitest-plugin),
+[Android: mutation testing (PR #352, Enadeag/car-charge-planner)](https://github.com/Enadeag/car-charge-planner/pull/352).
+**В Doxaiz:** юнит-тесты в основном чисто математические; мутанты на
+`assert`-арифметике вряд ли что-то откроют сверх нынешнего покрытия. Дорого,
+большой шум навигации. Вердикт: не сейчас; пересмотреть при появлении новых
+JVM-модулей с нетривиальной логикой.
+
+**Google Play — pre-launch report.** Автоматический лаб-тест: crawl на реальных
+устройствах при каждой загрузке APK/AAB в тест-трек; ищет краши, ANR,
+производительность, доступность; бесплатно. Robo-скрипт (Android Studio →
+Tools → Firebase → Record Robo Script) направляет краулера по нашему пути.
+Источники:
+[Use a pre-launch report — Play Console Help](https://support.google.com/googleplay/android-developer/answer/9842757?hl=en),
+[About pre-launch report](https://12testerscommunity.com/blog/google-play-pre-launch-report).
+**В Doxaiz:** единственный способ бесплатно получить прогон на десятке
+реальных устройств разных OEM — то, что не может ни один эмулятор. Требует
+решения о публикации (связано с F-06). Вердикт: кандидат №1, первый после
+решения владельца о публикации.
+
+### 78.3 Обезьянье тестирование: как включить
+
+```
+MONKEY_EVENTS=500 MONKEY_SEED=42 bash .github/scripts/emulator-check.sh
+```
+
+- `MONKEY_EVENTS` не задан или 0 — блок не выполняется (рабочий CI не меняется);
+- поток пишется в `emulator-report/monkey.txt` и `monkey-crash-buffer.txt`
+  (crash buffer logcat), оба попадают в артефакт `emulator-report`;
+- падения monkey считаются **провалом проверки** (`report_fail`), а не заметкой:
+  прогон не будет выглядеть зелёным с упавшим приложением;
+- воспроизведение падения: тот же `MONKEY_SEED` и тот же лимит событий.
+
+Рекомендуемый релизный прогон: 5000 событий на истинном устройстве (или 1000+
+на эмуляторе) + `adb logcat -b crash` после. Нарушения JVM-ограничений у
+лаунчера (системные диалоги поверх) снимаются `--ignore-security-exceptions`.
+
+### 78.4 DependencyBudgetTest — бюджет зависимостей в CI
+
+Новый набор `tests/DependencyBudgetTest.java` (15 проверок, обёрнут в
+`LauncherChecksTest.dependencyBudgetHolds`):
+
+- `:app` содержит ровно `androidx.profileinstaller:profileinstaller:1.4.1`
+  (implementation) + `baselineProfile project(':baselineprofile')` +
+  `junit:junit:4.13.2` и `org.json:20240303` (testImplementation) — и ничего сверх;
+- ни одного `androidTestImplementation` и `annotationProcessor/ksp/kapt`;
+- `:baselineprofile` — ровно uiautomator 2.3.0, benchmark-macro-junit4 1.2.4,
+  ext:junit 1.1.5;
+- `settings.gradle` включает ровно `:app` и `:baselineprofile`.
+
+Несоответствие падает с именем нарушающей строки; негатив проверен репликой
+(внедрение `com.google.guava:guava:33.0.0-jre` → набор падает). JVM локально
+недоступна — разбор проверен `javalang` (29/29) и ручным прогоном логики.
+
+### 78.5 Порядок внедрения (ранжировано по цене/риску)
+
+1. **Play pre-launch report** — при первой загрузке в тест-трек: бесплатный
+   прогон на десятке реальных устройств (краши, ANR, доступность).
+   Требует решения о публикации (F-06).
+2. **Maestro drag&drop-сценарий** — снимает блокер §51/§76 («drag&drop не
+   проверяется в CI») и F-05 в целом. Требует одобрения инструмента.
+3. **Monkey ≥ 1000 событий** — перед каждым релизом; уже доступно (`MONKEY_EVENTS`).
+4. **API 26 в матрице CI** — ловит баги видимости пакетов на границе `minSdk`;
+   удваивает время сборки. Решение владельца.
+5. **Roborazzi goldens** — после закрытия F-05 и стабилизации рисования.
+6. **Espresso/ATF** — при появлении instrumented-инфраструктуры: тач-цели ≥ 48 dp
+   (точки карусели!), контраст, TalkBack.
+7. **PIT (еженедельно)** — при появлении новых JVM-модулей с логикой.
+8. **SBOM + `gradle.lockfile`** — опциональный release-артефакт.
+
+Каждое внедрение записывается в аудит отдельным номером; ни одно не меняет
+текущий зелёный статус CI само по себе.
+
+### 78.6 Что сознательно НЕ делается
+
+- `zipalign`-проверка APK: нативных библиотек нет, требование неприменимо.
+- Библиотека JankStats: ломает бюджет зависимостей §78.4 ради того, что
+  измеряется `dumpsys gfxinfo`; релизный чек-лист удовлетворяют без неё.
+- Roborazzi «на вылет» до стабилизации UI: goldens унаследуют промежуточные
+  рендеры (см. §73) и создадут ложные регрессии.
+- `api-level: [21, 22, 23, ...]`-матрица из 36 ячеек: лишние минуты CI без
+  нового сигнального слоя — `minSdk 26` и `targetSdk 34` уже покрыты двумя
+  точками (26 — для границы, 34 — рабочий).
+- Мобильный CVE-скан зависимостей в CI: содержимое — одна библиотека; цена
+  ложных срабатываний выше пользы. Точечная проверка при каждом обновлении
+  `profileinstaller` — достаточна.
+
+### 78.7 Источники
+
+1. [Roborazzi — guide (TestMuAI)](https://www.testmuai.com/blog/roborazzi/) · [Thumbtack engineering, 1,500 screenshot tests → Roborazzi](https://medium.com/thumbtack-engineering/how-we-moved-1-500-android-screenshot-tests-to-roborazzi-9a5247d61340) · [mailcrane PR #619](https://github.com/mailcrane/mailcrane/pull/619)
+2. [Espresso accessibility checking — Android Developers](https://developer.android.com/training/testing/espresso/accessibility-checking) · [Accessibility check enable (simplified.guide)](https://www.simplified.guide/espresso/accessibility-check-enable) · [Automated accessibility testing techniques (axelerant.com)](https://www.axelerant.com/blog/automated-accessibility-testing-techniques-for-native-mobile-apps)
+3. [Maestro (mobile-dev-inc/Maestro)](https://github.com/mobile-dev-inc/maestro) · [Maestro in CI pipelines (testingbot)](https://testingbot.com/resources/courses/maestro/ci-pipelines) · [Maestro complete guide (qaskills)](https://qaskills.sh/blog/maestro-mobile-testing-guide-2026)
+4. [Monkey — Android Studio docs](https://developer.android.com/studio/test/other-testing-tools/monkey) · [Monkey testing practical guide](https://www.drizz.dev/post/monkey-testing-mobile-apps) · [Mobile App Crash Testing (autosana.ai)](https://autosana.ai/blogs/mobile-app-crash-testing)
+5. [android-emulator-runner (GitHub Marketplace)](https://github.com/marketplace/actions/android-emulator-runner) · [Android instrumented tests on CI (ychescale9.medium.com)](https://ychescale9.medium.com/running-android-instrumented-tests-on-ci-from-bitrise-io-to-github-actions-a611e57ce71f)
+6. [cyclonedx-gradle-plugin (GitHub)](https://github.com/CycloneDX/cyclonedx-gradle-plugin) · [SBOM for Android with dependency locking (dev.to)](https://dev.to/shipmark/how-to-generate-an-sbom-for-an-android-app-gradle-dependency-locking-29a5)
+7. [dumpsys — Android Studio docs](https://developer.android.com/tools/dumpsys) · [framestats analysis (programmersought.com)](https://www.programmersought.com/article/91104614549/) · [App startup analysis (developer.android.com)](https://developer.android.com/topic/performance/appstartup/analysis-optimization)
+8. [MobSF (GitHub)](https://github.com/MobSF/Mobile-Security-Framework-MobSF)
+9. [koral--/gradle-pitest-plugin (GitHub)](https://github.com/koral--/gradle-pitest-plugin) · [Enadeag/car-charge-planner PR #352: Android mutation testing](https://github.com/Enadeag/car-charge-planner/pull/352)
+10. [Use a pre-launch report — Google Play Help](https://support.google.com/googleplay/android-developer/answer/9842757?hl=en) · [Pre-launch report explained (12testerscommunity.com)](https://12testerscommunity.com/blog/google-play-pre-launch-report)
+
+### 78.8 Граница ответственности
+
+§78 — карта методов, а не обязательство их all. Применённое в самой секции —
+ровно два пункта: `DependencyBudgetTest` в CI (§78.5) и опциональный
+`MONKEY_EVENTS` в `emulator-check.sh` (§78.4). Остальное записано, чтобы
+следующее решение принимал тот, кто за него отвечает.

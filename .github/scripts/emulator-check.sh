@@ -909,6 +909,35 @@ else
 fi
 endlog
 
+# Опциональный прогон обезьяньего тестирования (AUDIT §78): по умолчанию
+# выключен — рабочий прогон CI обезьяной не трогается. Включается только для
+# релизной проверки:
+#   MONKEY_EVENTS=500 MONKEY_SEED=42 bash .github/scripts/emulator-check.sh
+# --ignore-crashes/--ignore-timeouts собирают все падения, а не первое;
+# seed воспроизводит последовательность при разборе падения.
+case "${MONKEY_EVENTS:-0}" in
+  ''|*[!0-9]*)
+    : ;;
+  *)
+    if [ "$MONKEY_EVENTS" -gt 0 ]; then
+        log "Обезьянье тестирование (${MONKEY_EVENTS} событий, seed ${MONKEY_SEED:-42})"
+        if adb shell monkey -p "$PKG" --throttle 100 --ignore-crashes --ignore-timeouts --ignore-security-exceptions -s "${MONKEY_SEED:-42}" -v "$MONKEY_EVENTS" > "$OUT/monkey.txt" 2>&1; then
+            CRASH_N="$(grep -cE 'CRASH:|FATAL EXCEPTION|// CRASH' "$OUT/monkey.txt" || true)"
+            note "обезьяна" "событий: $MONKEY_EVENTS, строк о падении: $CRASH_N"
+        else
+            note "обезьяна" "monkey завершился с ошибкой — см. $OUT/monkey.txt"
+        fi
+        adb logcat -b crash -d > "$OUT/monkey-crash-buffer.txt" 2>&1 || true
+        # Падение, замеченное обезьяной, — провал проверки, а не заметка:
+        # иначе прогон выглядел бы зелёным с упавшим приложением.
+        if grep -qE 'CRASH:|FATAL EXCEPTION|// CRASH' "$OUT/monkey.txt"; then
+            CRASH_LINE="$(grep -E 'CRASH:|FATAL EXCEPTION|// CRASH' "$OUT/monkey.txt" | head -1 | cut -c1-200)"
+            report_fail "обезьянье тестирование нашло падение: $CRASH_LINE (полный лог: emulator-report/monkey.txt)"
+        fi
+        summary "обезьяна" "MONKEY_EVENTS=$MONKEY_EVENTS seed=${MONKEY_SEED:-42}; лог monkey.txt — в артефакте"
+    fi ;;
+esac
+
 log "Итог"
 # Полные дампы и метрики — в отчёт шага: он приложен к run и читается глазами.
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
