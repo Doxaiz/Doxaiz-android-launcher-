@@ -422,6 +422,27 @@ jobs:
           APK_PATH: apk
           ONLY_CRASH_SCENARIO: '1'
 
+      # Причину падения эмулятора видно не во всех окружениях, а аннотации
+      # видны через API, поэтому в отдельном шаге выводим её аннотацией.
+      - name: Причина падения эмулятора
+        if: failure()
+        run: |
+          python3 - <<'PYEOF'
+          import os
+          def ann(level, title, text):
+              text = ' '.join(str(text).split())[:900]
+              print("::%s title=%s::%s" % (level, title, text))
+          path = 'emulator-report/failures.txt'
+          if not os.path.exists(path):
+              ann('warning', 'эмулятор', 'emulator-report/failures.txt не создан — провал произошёл раньше последнего раздела скрипта; смотрите лог шага «Эмулятор — рабочий стол и каталог»')
+          else:
+              lines = [l.rstrip('\n') for l in open(path, encoding='utf-8', errors='replace') if l.strip()]
+              if not lines:
+                  ann('warning', 'эмулятор', 'failures.txt пуст — провал не записан скриптом; смотрите лог шага «Эмулятор — рабочий стол и каталог»')
+              for i, line in enumerate(lines, 1):
+                  ann('error', 'эмулятор failures.%d' % i, line)
+          PYEOF
+
       - name: Сохранить отчёты эмулятора
         if: always()
         uses: actions/upload-artifact@v4
