@@ -289,7 +289,7 @@ Android CI на каждом успешном запуске `main` собира
 
 ## Проверка
 
-`./gradlew test` запускает JVM-проверки из `tests/` (расчёты, валидация, кривая перелистывания), включая `DependencyBudgetTest` — храповик на зависимости в `app/build.gradle` и `baselineprofile/build.gradle` (в рантайме приложения одна библиотека; появление второй валит сборку). Они не заменяют проверку UI, аппаратных возможностей и службы специальных возможностей на реальном устройстве.
+`./gradlew test` запускает JVM-проверки из `tests/` (расчёты, валидация, кривая перелистывания), включая `DependencyBudgetTest` — храповик на зависимости в `app/build.gradle` и `baselineprofile/build.gradle` (в рантайме приложения одна библиотека; появление второй валит сборку), а также пять наборов цепочки поставки (AUDIT §79): `WrapperPinningTest` (distributionSha256Sum и wrapper JAR против официальных значений Gradle), `WorkflowHygieneTest` (экшны только по тегам/SHA, токен read-only, у каждого job таймаут), `SecretsFreeTreeTest` (ни одного ключа/токена в дереве), `ManifestContractTest` (HOME-контракт, exported/permission, никакого `android.permission.INTERNET`), `ReleaseVersionConsistencyTest` (`versionName`/`versionCode` в `app/build.gradle` == `RELEASE_VERSION` в CI == упоминание в `RELEASE_NOTES.md`). Они не заменяют проверку UI, аппаратных возможностей и службы специальных возможностей на реальном устройстве.
 
 ### Аварийный возврат на штатный лаунчер
 

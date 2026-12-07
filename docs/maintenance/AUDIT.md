@@ -6970,3 +6970,140 @@ MONKEY_EVENTS=500 MONKEY_SEED=42 bash .github/scripts/emulator-check.sh
 ровно два пункта: `DependencyBudgetTest` в CI (§78.5) и опциональный
 `MONKEY_EVENTS` в `emulator-check.sh` (§78.4). Остальное записано, чтобы
 следующее решение принимал тот, кто за него отвечает.
+
+## 79. Второй заход: новые способы проверки и примеры, применимые к Doxaiz
+
+§78 — карта «что вообще бывает в природе способов проверки». §79 — второй
+заход «что применимо здесь и сейчас и чем именно закреплено в репозитории».
+Всё, что можно было сделать без новых зависимостей и без решений владельца,
+сделано и проверено; остальное — с причиной, почему не сделано.
+
+### 79.1 Применено в этом заходе
+
+| Набор / правка | Что ловит | Пример дефекта, который больше не пройдёт незамеченным |
+| --- | --- | --- |
+| `gradle-wrapper.properties`: `distributionSha256Sum=544c35d6bd849ae8a5ed0bcea39ba677dc40f49df7d1835561582da2009b961d` | Подмену дистрибутива Gradle по пути скачивания (CWE-494) | «Проверка хеша» отключается "при обновлении Gradle" — обёртка молча доверяет любому CDN |
+| `tests/WrapperPinningTest.java` (5 проверок) | Закрепление скачивания и сам wrapper JAR (см. §79.2.1) | `gradle-wrapper.jar` подменён в форке — sha256 не совпадёт с опубликованной |
+| `tests/WorkflowHygieneTest.java` (по обоим workflow) | Плавающие ref экшнов, расширенные токены, job без таймаута | `uses: actions/checkout@main` — скомпрометированная ветка выполнится в CI |
+| `tests/SecretsFreeTreeTest.java` (6 проверок) | Ключи и токены в дереве (см. §79.2.4) | `.keystore` «случайно» лёг в `docs/` — релизная подпись утекла в историю git |
+| `tests/ManifestContractTest.java` (7 проверок) | HOME-контракт, экспонированность, cleartext (MASVS, §79.2.5) | `exported="true"` без permission у нового компонента — открытая поверхность |
+| `tests/ReleaseVersionConsistencyTest.java` (6 проверок) | Рассинхрон версий app/build.gradle ↔ ci.yml ↔ RELEASE_NOTES.md | versionName подняли, CI остался на прежней версии — APK публикуется с чужими нотами |
+
+Подключение: пять новых `@Test`-обёрток в `LauncherChecksTest` → запускаются
+обычным `./gradlew test`. Проверка локально: `javalang` — 33/33 разбора
+`tests/*.java`; JVM локально недоступна, поэтому вся логика наборов повторно
+прогнана репликой на Python (regex/регэкспы, обход дерева, DOM-атрибуты
+манифеста, сверка sha256) — все сценарии зелёные: обёртка и ReleaseNotes
+совпадают (1.0.1/2), workflow прошли по всем правилам, 135 текстовых файлов
+дерева просканированы без находок. Окончательный вердикт — CI.
+
+### 79.2 Внешние источники, примеры и статус применения
+
+1. **Gradle — «Securing the Build Tool»** (официально про проверку дистрибутива
+   и wrapper JAR): `docs.gradle.org/current/userguide/securing_build_tool.html`;
+   контрольные суммы: `gradle.org/release-checksums`. Для Gradle 8.7, который
+   закреплён в репозитории: `-bin.zip sha256=544c35d6…b961d` (совпадает с
+   опубликованной и со значением на services.gradle.org), `wrapper JAR
+   sha256=cb0da675…156b8` (сверен с репозиторным файлом).
+   **Применено полностью** — единственный пункт, где документация сама задаёт
+   процедуру и тест её воспроизводит.
+2. **tj-actions/changed-files, март 2025** — скомпрометированный популярный
+   экшн: злоумышленники переписали тег v45 на вредоносный коммит; сборки с
+   плавающей ссылкой выполнили чужой код и слили секреты в логи. GitHub-репозиторий
+   инцидента: `github.com/tj-actions/changed-files`. Отсюда правило:
+   плавающие ref запрещены, `@vN`/40-hex SHA — только так (§79.2.6, Scorecard).
+   **Применено** в `WorkflowHygieneTest` (проверено: все `uses:` обоих
+   workflow — @v2/@v4/@v5).
+3. **OpenSSF Scorecard** (`github.com/ossf/scorecard-action`) — автоматические
+   оценки: Pinned-Dependencies, Token-Permissions, Dangerous-Workflow.
+   **Не внедрено**: это отдельный workflow с `security-events: write`
+   (публикация SARIF в Security-вкладку) — расширение токенов и новый внешний
+   компонент, решение владельца. `WorkflowHygieneTest` закрывает те же минусы
+   локально, без разрешений и без сети.
+4. **gitleaks / trufflehog** (`github.com/gitleaks/gitleaks`) — энтропийный
+   поиск утекших секретов в истории git. **Не внедрено** как шаг CI/pre-commit:
+   ещё один бинарник на поддержку — решение владельца. Минимум работает уже:
+   `SecretsFreeTreeTest` (явные ключи/токены/приватные ключи).
+5. **OWASP MASVS** (`github.com/OWASP/masvs`) — каталог контролов:
+   MASVS-PLATFORM (компоненты `exported` только с permission/только HOME),
+   MASVS-STORAGE (`allowBackup=false`, `fullBackupContent=false`),
+   MASVS-NETWORK (`usesCleartextTraffic=false`, отказ от `INTERNET` §29.5).
+   **Применено точечно**: `ManifestContractTest` — прямое отображение этих
+   контролов. Полный маппинг MASVS ↔ Doxaiz (~50 пунктов) — осмысленно делать
+   только перед F-06 (после решения о публикации, когда ясен профиль угроз).
+6. **Perfetto** (`perfetto.dev`) — системный трейс Android: `gfx`, `sched`,
+   привязка застопорившихся кадров к построению рабочего стола. Пример
+   сценария: запись 10 с при холодном старте и ребилде (`adb shell perfetto
+   -o /data/misc/perfetto-traces/trace.perfetto-trace -t 10s gfx sched freq`),
+   анализ в ui.perfetto.dev. Лучший инструмент именно для F-05 («пустая
+   сборка не должна ломать стол»), но цифры эмулятора не равны телефону →
+   только локальная диагностика, не CI. Не внедрено (нужен разбор на
+   устройстве — F-05).
+7. **Play Pre-launch report / Android vitals** — единственный бесплатный канал
+   «реальные телефоны разных OEM» (краулер Robo, crash rate, ANR rate, slow
+   rendering). Требует решения о публикации (F-06). Не внедрено — решение
+   владельца (повтор §78.2).
+8. **Maestro** — повтор из §78.3: минимальный шаг для F-05, снимающий блокер
+   «жест не воспроизводится в CI»: launchApp → swipe → assertVisible.
+   **Не внедрено** — новый внешний раннер, решение владельца.
+9. **baseline-profile.yml в самом репозитории** — пример дисциплины, на
+   которую ссылался §79: `contents: write` только у одной условной job;
+   коммит профилей только из ветки, не из main; Macrobenchmark — только
+   диагностика, что не выдаётся за телефон. `WorkflowHygieneTest` позволяет
+   обоим workflow оставаться такими же.
+10. **`.github`-шаг «Причина падения эмулятора» (d10d10a) + EXIT-ловушка
+    (7b5e415)** — метод, родившийся из инцидента 2026-12-07 (§78.3):
+    причина падения видна через REST API аннотациями, когда артефакты и логи
+    недоступны. **Применено.**
+
+### 79.3 Примеры нарушений, которые теперь ловятся до сбоя
+
+| Нарушение | Набор | Сообщение |
+| --- | --- | --- |
+| `uses: actions/checkout@main` вместо `@v5` | WorkflowHygieneTest | «ссылка на плавающий ref «main» — только @vN либо SHA» |
+| В job удалён `timeout-minutes` | WorkflowHygieneTest | «job «lint» без timeout-minutes» |
+| В верхнем уровне `permissions:` снова `write-all` | WorkflowHygieneTest | «верхнеуровневый permissions должен быть contents: read» |
+| Удалён `distributionSha256Sum` | WrapperPinningTest | «distributionSha256Sum не задана (supply-chain…)» |
+| `gradle-wrapper.jar` заменён в форке | WrapperPinningTest | «sha256 не совпадает с опубликованной» |
+| Новый компонент `exported="true"` без `permission` | ManifestContractTest | «exported=true без android:permission у …» |
+| Кто-то вернул `android.permission.INTERNET` | ManifestContractTest | «противоречит решению «лаунчер без сети»» |
+| `versionName` 1.0.2 без правки CI | ReleaseVersionConsistencyTest | «ci.yml RELEASE_VERSION=1.0.1 ≠ versionName=1.0.2» |
+| `.keystore` попал в `docs/` | SecretsFreeTreeTest | «файлы с ключевым материалом: docs/…» |
+| `AIza…` строка в любом текстовом файле | SecretsFreeTreeTest | «Google API key найден в …» |
+
+### 79.4 Что НЕ делаем и почему
+
+- **Scorecard в CI** — нужен `security-events: write`; решение владельца.
+- **gitleaks как CI-шаг** — второй бинарник на поддержку; минимум уже есть.
+- **Полный MASVS-маппинг** — делать перед F-06 осмысленно, сейчас документ
+  без адресата.
+- **Perfetto в CI** — цифры эмулятора не равны телефону (§78.6).
+- **Reproducible build (бит-в-бит APK)** — AGP воспроизводимость не гарантирует;
+  ложные красные съедают доверие к проверкам быстрее, чем поломки находят баги.
+- **APK size budget в CI** — осмысленно, но APK собирается в другом job и
+  порог (15/20/30 МБ?) — решение владельца; готовность не двигает.
+- **Якорение всех экшнов на SHA** — политика @vN/SHA для официальных экшнов
+  осознанно, не «на каждый чих»; усиление до SHA-only — решение владельца.
+
+### 79.5 Граница ответственности
+
+Применённое из §79: пять наборов + `distributionSha256Sum` + README + этот
+раздел. Всё «решение владельца» — в §79.2 и §79.4 с указанием, что именно
+нужно (токен security-events, новый workflow, порог размера, публикация).
+Порядок внедрения из §78.5 остаётся рабочим; §79 не отменяет §78: он снимает
+с него часть «когда-то потом» — теперь это «проверяется каждым `./gradlew test`».
+
+### 79.6 Источники
+
+1. [Gradle — Securing the Build Tool](https://docs.gradle.org/current/userguide/securing_build_tool.html) · [Release checksums (8.7: -bin 544c35d6…b961d, wrapper cb0da675…156b8)](https://gradle.org/release-checksums/)
+2. [tj-actions/changed-files — GitHub (инцидент март 2025)](https://github.com/tj-actions/changed-files)
+3. [OpenSSF Scorecard — ossf/scorecard-action](https://github.com/ossf/scorecard-action)
+4. [gitleaks — GitHub](https://github.com/gitleaks/gitleaks)
+5. [OWASP MASVS — GitHub](https://github.com/OWASP/masvs)
+6. [Perfetto — System profiling](https://perfetto.dev/)
+7. [Play — Pre-launch report](https://support.google.com/googleplay/android-developer/answer/9842757?hl=en)
+
+Страница StepSecurity с разбором tj-actions из этой среды не открывается
+(ошибка загрузки), поэтому ссылка дана на репозиторий и на сам факт инцидента;
+выводы §79.2.2/§79.2.3 (пиннинг плавающих ref) проверены по практике обоих
+workflow репозитория, а не по пересказу.
