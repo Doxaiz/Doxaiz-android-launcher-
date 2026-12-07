@@ -72,14 +72,22 @@ public final class ManifestContractTest {
         }
         check(unexported.isEmpty(), "android:exported не объявлен у: " + String.join(", ", unexported));
 
-        // 2. MainActivity: HOME-вход.
+        // 2. MainActivity: HOME-вход. Для проверки intent-filter берём
+        // срез исходного текста: вырезанный из документа элемент теряет
+        // объявление xmlns:android, и его сериализатор падает с
+        // «Namespace for prefix 'android' has not been declared».
         Element main = componentNamed(doc, "activity", ".MainActivity");
         check(main != null, ".MainActivity не найден в манифесте");
         check("true".equals(main.getAttribute("android:exported")),
                 ".MainActivity должен быть exported=true (HOME-роль)");
-        String mainXml = toXml(main);
-        check(mainXml.contains("android.intent.action.MAIN")
-                        && mainXml.contains("android.intent.category.HOME"),
+        String raw = new String(Files.readAllBytes(manifest.toPath()),
+                java.nio.charset.StandardCharsets.UTF_8);
+        int idx = raw.indexOf(".MainActivity");
+        int start = raw.lastIndexOf("<activity", idx);
+        int end = raw.indexOf("</activity>", idx);
+        String block = (start >= 0 && end > start) ? raw.substring(start, end) : "";
+        check(block.contains("android.intent.action.MAIN")
+                        && block.contains("android.intent.category.HOME"),
                 ".MainActivity не несёт intent-filter MAIN/HOME — контракт лаунчера нарушен");
 
         // 3. application: чистый сетевой и резервный профиль.
@@ -148,16 +156,6 @@ public final class ManifestContractTest {
         return out;
     }
 
-    private static String toXml(Element el) throws Exception {
-        javax.xml.transform.TransformerFactory tf = javax.xml.transform.TransformerFactory.newInstance();
-        tf.setFeature(javax.xml.XMLConstants.FEATURE_SECURE_PROCESSING, true);
-        javax.xml.transform.Transformer tr = tf.newTransformer();
-        tr.setOutputProperty(javax.xml.transform.OutputKeys.OMIT_XML_DECLARATION, "yes");
-        java.io.StringWriter sw = new java.io.StringWriter();
-        tr.transform(new javax.xml.transform.dom.DOMSource(el),
-                new javax.xml.transform.stream.StreamResult(sw));
-        return sw.toString();
-    }
 
     private static File repoRoot() {
         String[] candidates = {".", "app/..", "..", "../.."};
