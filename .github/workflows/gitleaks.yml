@@ -1,0 +1,31 @@
+# gitleaks — поиск утекших секретов по всей истории git (не только в
+# рабочем дереве, как tests/SecretsFreeTreeTest). Репозиторий публичный,
+# поэтому лицензия gitleaks не требуется. Падение job = найденный секрет:
+# это находка, а не шум, — разобраться, а не глушить (allowlist только с
+# обоснованием в .gitleaks.toml).
+name: gitleaks
+
+on:
+  push:
+    branches:
+      - main
+      - 'arena/**'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: gitleaks (история git)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # вся история, иначе смысла в проверке нет
+
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

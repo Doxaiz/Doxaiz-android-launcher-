@@ -7135,3 +7135,25 @@ workflow репозитория, а не по пересказу.
    фильтр.
 
 Готовность не меняется: 28,5 / 30 = 95,0 %.
+
+## 81. Решения владельца 2026-12-07 и что из этого следует
+
+Ответы на вопросы сессии (2026-12-07):
+
+| Вопрос | Решение | Следствие |
+| --- | --- | --- |
+| F-06: QUERY_ALL_PACKAGES | **A** — оставить; распространение остаётся GitHub Release | Декларация Play не требуется; при переходе в Play — к п. 4 `F06-ANALYSIS.md` (варианты A/B/C) |
+| F-05: способ проверки без устройства | **эмуляторный прокси** | Добавлен опциональный зонд `F05_PROBE=1` в `emulator-check.sh` (workflow_dispatch `f05_probe`; 5 force-stop + холодных старта, стабильность tiles/folders/pages/apps). Прогон — на диспут по ветке; протокол `F05-DEVICE-PROTOCOL.md` остаётся для телефона |
+| CI-инструменты | **оба** — Scorecard и gitleaks | `.github/workflows/scorecard.yml` (weekly, SARIF → Security → Code scanning, `publish_results: false`) и `.github/workflows/gitleaks.yml` (история git, public-repo, падает при находке). Локальная предварительная сверка истории на явные паттерны секретов — 0 находок (73 коммита) |
+| Публикация | **internal testing + pre-launch report** | Подготовлен runbook `docs/maintenance/PLAY-INTERNAL.md` (AAB, upload key, Data safety по фактам: сети нет ⇒ «данные не собираются»). Шаги не выполнялись: нужен аккаунт Play Console и upload key у владельца; публикация — только из `main` и владельцем |
+
+Проверка hygiene-тестом: все четыре workflow (`ci.yml`, `baseline-profile.yml`,
+`gitleaks.yml`, `scorecard.yml`) удовлетворяют `WorkflowHygieneTest`
+(локальная реплика, 4/4): top-level `permissions: contents: read`, один
+`contents: write` максимум и только в job, `pull_request_target` отсутствует,
+у каждой job `timeout-minutes`, все `uses:` — `@vN` либо 40-hex SHA.
+
+Готовность: **28,5 / 30 = 95,0 %** без изменений. Что двигает дальше:
+цифры `f05-probe` (детерминированный прокси F-05 на эмуляторе), устройство
+для протокола F-05, шаги плейбука `PLAY-INTERNAL.md` (аккаунт/ключ/скриншоты)
+и — уже после Play — прогон pre-launch report с записью в §82.

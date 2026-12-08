@@ -19,6 +19,12 @@ on:
       - 'arena/**'
   pull_request:
   workflow_dispatch:
+    inputs:
+      f05_probe:
+        description: "F-05: пять холодных стартов и стабильность состава рабочего стола (диагностика, не гейт)"
+        required: false
+        type: boolean
+        default: false
 
 # Принцип наименьших прав: по умолчанию у GITHUB_TOKEN только чтение репозитория.
 # Запись нужна одной job — «Сборка debug-APK» (публикация APK в релиз); она
@@ -413,6 +419,8 @@ jobs:
         env:
           APK_PATH: apk
           SKIP_CRASH_SCENARIO: '1'
+          # На push/PR вход пуст → '0'; зонд включается только вручную.
+          F05_PROBE: ${{ inputs.f05_probe && '1' || '0' }}
 
       - name: Эмулятор — аварийный возврат на штатный лаунчер
         uses: reactivecircus/android-emulator-runner@v2

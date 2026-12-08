@@ -925,6 +925,48 @@ else
 fi
 endlog
 
+# F-05: повторяемость построения рабочего стола (диагностика, НЕ гейт).
+# Пять принудительных холодных стартов подряд; после каждого — чтение
+# files/doxaiz_build_stats.txt. Отвечают на вопрос «рабочий стол строится
+# каждый раз заново?»: счётчик builds обязан расти монотонно (так и должно
+# быть), но tiles/folders/pages/apps обязаны быть ИДЕНТИЧНЫ от прогона к
+# прогону — состав одного и того же рабочего стола не должен «плавать».
+# Диагностика, не провал: число, а не вердикт (см. AUDIT §81).
+F05_PROBE="${F05_PROBE:-0}"
+if [ "$F05_PROBE" = "1" ]; then
+    log "F-05: пять холодных стартов — стабильность состава рабочего стола"
+    : > "$OUT/f05-probe.txt"
+    for i in 1 2 3 4 5; do
+        adb shell am force-stop "$PKG" >/dev/null 2>&1 || true
+        sleep 2
+        adb shell am start -W -n "$PKG/.MainActivity" >> "$OUT/f05-probe-start-$i.txt" 2>&1 || true
+        sleep 2
+        stats="$(adb shell "run-as $PKG cat files/doxaiz_build_stats.txt" 2>/dev/null | tr -d '\r\n')"
+        echo "run $i: ${stats:-нет данных}" >> "$OUT/f05-probe.txt"
+    done
+    python3 - "$OUT/f05-probe.txt" > "$OUT/f05-probe-compact.txt" <<'PYEOF' || true
+import re, sys
+rows = []
+for line in open(sys.argv[1], encoding='utf-8', errors='replace'):
+    m = dict(re.findall(r'(\w+)=(\d+)', line))
+    if m: rows.append(m)
+if not rows:
+    print('нет данных')
+    raise SystemExit
+out = []
+for k in ('builds', 'builds_no_apps', 'tiles', 'folders', 'pages', 'apps'):
+    v = [int(r[k]) for r in rows if k in r]
+    if v:
+        mark = 'стабильно' if min(v) == max(v) else 'меняется'
+        out.append('%s: %s..%s (%s)' % (k, min(v), max(v), mark))
+print('; '.join(out) if out else 'нет счётчиков')
+PYEOF
+    note "f05-probe" "$(cat "$OUT/f05-probe-compact.txt" 2>/dev/null | cut -c1-420)"
+    summary "f05-probe-compact" "$(cat "$OUT/f05-probe-compact.txt" 2>/dev/null)"
+    summary "f05-probe" "$(cat "$OUT/f05-probe.txt")"
+    endlog
+fi
+
 # Опциональный прогон обезьяньего тестирования (AUDIT §78): по умолчанию
 # выключен — рабочий прогон CI обезьяной не трогается. Включается только для
 # релизной проверки:
