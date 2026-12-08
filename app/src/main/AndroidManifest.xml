@@ -9,7 +9,16 @@
          Важно: двойной дефис внутри XML-комментария запрещён стандартом, поэтому
          названия флагов здесь пишутся без ведущих дефисов. -->
 
-    <!-- Отображение всех установленных приложений на Android 11+ -->
+    <!-- Отображение установленных приложений на Android 11+.
+         Явная видимость сетки, значков и роли HOME объявлена блоком <queries>
+         ниже (§74) и от этого разрешения больше не зависит. Единственный
+         оставшийся потребитель — запасной путь в MemoryHelper: если репозиторий
+         передал null, он перечисляет ВСЕ установленные приложения через
+         getInstalledApplications(0) как кандидаты на завершение фоновых
+         процессов, а <queries> такие произвольные пакеты выразить не может.
+         Снимать разрешение без проверки на устройстве = сужать этот запасной
+         путь до видимых приложений; решение оставлено владельцу при
+         публикации в Google Play (AUDIT §74). -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <!-- Пункт «Удалить приложение» в меню иконки -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
@@ -54,6 +63,32 @@
     <uses-permission android:name="android.permission.INTERACT_ACROSS_USERS_FULL"
         tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
+
+    <!-- Явная видимость пакетов (Android 11+). Без этого блока код работает
+         только из-за QUERY_ALL_PACKAGES; блок объявляет всё, что реально нужно
+         по имени, и такого разрешения достаточно для сетки, значков и роли
+         HOME:
+         - intent MAIN/LAUNCHER: сетка приложений, их метки и значки
+           (PackageManager по фильтру, getApplicationIcon на пакеты из сетки);
+         - intent MAIN/HOME: определение роли HOME в MainActivity и
+           DoxaizLockService, поиск другой оболочки в CrashGuard и обнаружение
+           кандидатов на импорт раскладки в LayoutImporter (вместе с их
+           провайдерами);
+         - два пакета, адресуемые по имени без intent-фильтров: Shizuku
+           (проверка установки в RestrictedSettingsFix) и Net Optimizer
+           (проверка версии и открытие в NetworkQualityHelper). -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+        <package android:name="moe.shizuku.privileged.api" />
+        <package android:name="com.doxaiz.netoptimizer" />
+    </queries>
 
     <application
         android:allowBackup="false"
@@ -125,7 +160,6 @@
             android:name=".SafeModeActivity"
             android:exported="false"
             android:excludeFromRecents="true"
-            android:label="@string/app_name"
             android:launchMode="singleTask"
             android:screenOrientation="portrait"
             android:stateNotNeeded="true"

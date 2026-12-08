@@ -1,0 +1,49 @@
+# OpenSSF Scorecard — оценка гигиены репозитория (поставка, токены,
+# опасные workflow, незакрытые ветки). Отчёт публикуется в Security →
+# Code scanning репозитория (SARIF).
+#
+# Почему отдельный workflow: держать «тяжёлый» анализ отдельно от сборки
+# APK — тот же принцип, что у emulator-check. Не блокирует PR: запуск по
+# main, по расписанию и вручную. Токен остаётся минимальным: contents: read
+# на верхнем уровне; security-events: write — только у этой job.
+name: Scorecard analysis
+
+on:
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: '17 3 * * 1' # понедельник, 03:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  analysis:
+    name: Scorecard
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      security-events: write # загрузка SARIF в Code scanning
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Run analysis
+        uses: ossf/scorecard-action@v2.6.0
+        with:
+          results_file: results.sarif
+          results_format: sarif
+          # publish_results: публикация на scorecard.dev — только из main
+          # и по решению владельца; выключена осознанно.
+          publish_results: false
+
+      - name: Upload SARIF to code scanning
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: results.sarif

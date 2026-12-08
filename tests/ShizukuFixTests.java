@@ -21,7 +21,8 @@ public final class ShizukuFixTests {
         commandIsCorrect();
         messagesExplainOutcome();
         adbCommandMatches();
-        adbInstallAvoidsRestriction();
+        adbInstallAlternativeIsConstructed();
+        restrictedStatusIsNotReadWithoutPrivilege();
         installSourceClassification();
         noFalsePromises();
 
@@ -79,12 +80,8 @@ public final class ShizukuFixTests {
         check(adb.endsWith(String.join(" ", shizuku)), "ADB повторяет ту же команду");
     }
 
-    /**
-     * Установка через ADB — путь, при котором ограничение не включается.
-     * Команда должна быть исполнимо-корректной: -r (обновление поверх, без
-     * потери данных), имя файла из версии и запуск после установки.
-     */
-    private static void adbInstallAvoidsRestriction() {
+    /** Проверяем синтаксис альтернативной команды ADB; исход её не гарантирует. */
+    private static void adbInstallAlternativeIsConstructed() {
         String cmd = RestrictedSettingsFix.adbInstallCommand("com.doxaiz.launcher");
         check(cmd.startsWith("adb install -r "), "установка через ADB с -r: " + cmd);
         check(cmd.contains("doxaiz-" + RestrictedSettingsFix.versionHint() + ".apk"),
@@ -101,48 +98,74 @@ public final class ShizukuFixTests {
         check(!cmd.contains("appops"), "установка не подменяется правкой app-op");
     }
 
+    /** На Android 13+ обычное приложение не имеет права читать этот app-op. */
+    private static void restrictedStatusIsNotReadWithoutPrivilege() {
+        check(Boolean.TRUE.equals(RestrictedSettingsFix.stateForApi(32)),
+                "до Android 13 ограничение не применяется");
+        check(RestrictedSettingsFix.stateForApi(33) == null,
+                "на Android 13 статус неизвестен без системного доступа");
+        check(RestrictedSettingsFix.stateForApi(35) == null,
+                "на Android 15 статус остаётся неизвестным без системного доступа");
+        check(!RestrictedSettingsFix.message(RestrictedSettingsFix.RESULT_OK)
+                        .toLowerCase(java.util.Locale.ROOT).contains("снято"),
+                "код 0 от Shizuku не выдаётся за подтверждённое снятие");
+        check(RestrictedSettingsFix.message(RestrictedSettingsFix.RESULT_NOT_NEEDED)
+                        .contains("не применяются"),
+                "на Android до 13 не сообщается, будто ограничение уже снимали");
+    }
+
     /**
-     * Классификация источника установки — сердце «обхода без Shizuku».
-     * adb install не передаёт ни установщика, ни инициатора.
+     * Классификация источника установки — только эвристика; null не доказывает ADB.
      */
     private static void installSourceClassification() {
-        check(InstallSource.classify(null, null, null) == InstallSource.SOURCE_ADB,
-                "все три пустых — установка через ADB");
+        check(InstallSource.classify(null, null, null) == InstallSource.SOURCE_UNKNOWN,
+                "пустые метаданные не доказывают установку через ADB");
         check(InstallSource.classify("com.android.vending", "com.android.vending", null)
                         == InstallSource.SOURCE_STORE,
                 "Google Play — магазин");
         check(InstallSource.classify("com.google.android.packageinstaller",
-                        "com.android.documentsui", null) == InstallSource.SOURCE_SIDELOAD,
-                "файловый менеджер — сайдлоад, ограничение действует");
+                        "com.android.documentsui", null) == InstallSource.SOURCE_UNKNOWN,
+                "имя файлового/системного установщика не доказывает категорию APK");
         check(InstallSource.classify("com.android.chrome", "com.android.chrome", null)
-                        == InstallSource.SOURCE_SIDELOAD,
-                "браузер — сайдлоад");
+                        == InstallSource.SOURCE_UNKNOWN,
+                "имя браузера не доказывает категорию установки");
         check(InstallSource.classify(null, "com.miui.market", null) == InstallSource.SOURCE_STORE
                         || InstallSource.classify(null, "com.xiaomi.market", null)
                         == InstallSource.SOURCE_STORE,
                 "сторонний магазин распознаётся как магазин");
         check(InstallSource.classify("com.doxaiz.launcher", null, null)
+                        == InstallSource.SOURCE_UNKNOWN,
+                "неизвестный установщик не выдаётся ни за APK-сайдлоад, ни за ADB");
+        check(InstallSource.classify(null, null, null,
+                        android.content.pm.PackageInstaller.PACKAGE_SOURCE_LOCAL_FILE)
                         == InstallSource.SOURCE_SIDELOAD,
-                "неизвестный установщик — не ADB и не магазин");
+                "API 33+ пометка local file распознаётся как APK-файл");
+        check(InstallSource.classify(null, null, null,
+                        android.content.pm.PackageInstaller.PACKAGE_SOURCE_DOWNLOADED_FILE)
+                        == InstallSource.SOURCE_SIDELOAD,
+                "API 33+ пометка downloaded file распознаётся как APK-файл");
+        check(InstallSource.classify(null, null, null,
+                        android.content.pm.PackageInstaller.PACKAGE_SOURCE_STORE)
+                        == InstallSource.SOURCE_STORE,
+                "API 33+ категория store распознаётся как магазин");
+        check(InstallSource.classify(null, null, null,
+                        android.content.pm.PackageInstaller.PACKAGE_SOURCE_OTHER)
+                        == InstallSource.SOURCE_UNKNOWN,
+                "категория other не угадывает sideload или ADB");
 
-        // Тексты: при ADB не должно быть требования что-то снимать.
-        String adb = InstallSource.explain(InstallSource.SOURCE_ADB);
-        check(adb.contains("ADB"), "объяснение ADB упоминает ADB");
-        check(!adb.contains("Снять"), "при ADB не предлагается что-то снимать");
         String side = InstallSource.explain(InstallSource.SOURCE_SIDELOAD);
-        check(side.contains("вручную") && side.contains("Shizuku"),
-                "при сайдлоаде есть и ручной путь, и Shizuku");
-        // Ожидание ограничения только для сайдлоада.
-        check(!InstallSource.restrictionExpected(InstallSource.SOURCE_ADB),
-                "при ADB ограничение не ожидается");
-        check(!InstallSource.restrictionExpected(InstallSource.SOURCE_STORE),
-                "при магазине ограничение не ожидается");
-        check(InstallSource.restrictionExpected(InstallSource.SOURCE_SIDELOAD),
-                "при сайдлоаде ограничение ожидается");
-        // Пометка для экрана не пустая и различается по источникам.
-        check(!InstallSource.label(InstallSource.SOURCE_ADB).equals(
+        check(side.contains("может ограничить") && side.contains("прочитать не может"),
+                "при APK-источнике показана возможность, а не ложная гарантия");
+        String unknown = InstallSource.explain(InstallSource.SOURCE_UNKNOWN);
+        check(unknown.contains("не доказывают установку ни через ADB, ни из APK"),
+                "имена установщика не выдаются за доказательство ADB или ручной установки");
+        check(InstallSource.explain(InstallSource.SOURCE_STORE)
+                        .contains("Если Android всё равно"),
+                "даже категория store не изображается подтверждением состояния app-op");
+        check(!InstallSource.label(InstallSource.SOURCE_UNKNOWN).isEmpty()
+                        && !InstallSource.label(InstallSource.SOURCE_UNKNOWN).equals(
                         InstallSource.label(InstallSource.SOURCE_SIDELOAD)),
-                "пометки источников различаются");
+                "пометки неизвестного и APK-источника различаются");
     }
 
     private static void noFalsePromises() {

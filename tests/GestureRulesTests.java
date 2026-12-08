@@ -1,7 +1,7 @@
 package com.doxaiz.launcher;
 
 /**
- * Проверки правил жестов каталога (без телефона).
+ * Проверки правил жестов каталога, домашнего экрана и Quick Shade (без телефона).
  *
  * Главный случай — тот, из-за которого каталог «багался» на устройстве:
  * свайп вверх по рабочему столу открывает каталог, и хвост этого жеста
@@ -37,6 +37,10 @@ public final class GestureRulesTests {
         midListDragNeedsHeader();
         // Открытие каталога свайпом вверх по-прежнему срабатывает.
         swipeUpStillOpens();
+        // Жест с верхней системной зоны остаётся за Android, чтобы не открывать две шторки.
+        statusBarSwipeBelongsToSystemUi();
+        // Собственная шторка закрывается свайпом вверх, не ломая прокрутку списка.
+        shadeSwipeUpDismissRules();
 
         // Токен вида ИМЯ=<число> — контракт с обёрткой LauncherChecksTest: она
         // требует его и падает, если проверок ноль. Иначе набор, из которого
@@ -105,5 +109,39 @@ public final class GestureRulesTests {
                 "диагональный жест не считается свайпом вверх");
         check(GestureRules.isVerticalSwipe(260f, 8f, slop, minPx),
                 "свайп вниз по рабочему столу тоже срабатывает");
+    }
+
+    private static void statusBarSwipeBelongsToSystemUi() {
+        check(!GestureRules.startsBelowStatusBar(0f, 24f, 4f),
+                "свайп из status bar должен обработать SystemUI");
+        check(!GestureRules.startsBelowStatusBar(27f, 24f, 4f),
+                "пограничная зона над строкой состояния остаётся за SystemUI");
+        check(GestureRules.startsBelowStatusBar(32f, 24f, 4f),
+                "свайп по рабочему столу ниже статусной зоны открывает выбранную шторку");
+        check(!GestureRules.startsBelowStatusBar(-1f, 24f, 4f),
+                "отрицательная координата не находится ниже верхней системной зоны");
+    }
+
+    private static void shadeSwipeUpDismissRules() {
+        check(GestureRules.startsInBottomDismissZone(590f, 600f, 20f),
+                "начало в нижней зоне активной прокрутки распознаётся");
+        check(!GestureRules.startsInBottomDismissZone(570f, 600f, 20f),
+                "начало выше нижней зоны не считается жестом закрытия");
+        check(!GestureRules.startsInBottomDismissZone(601f, 600f, 20f),
+                "координата ниже границы окна не попадает в нижнюю зону");
+        check(!GestureRules.startsInBottomDismissZone(590f, 0f, 20f),
+                "неразложенное окно не создаёт фиктивную зону закрытия");
+        check(GestureRules.shouldDismissShadeOnSwipeUp(true, false, -110f, 4f, 8f, 42f),
+                "свайп вверх у нижнего маркера закрывает Quick Shade");
+        check(GestureRules.shouldDismissShadeOnSwipeUp(false, true, -110f, 4f, 8f, 42f),
+                "свайп вверх в конце списка закрывает Quick Shade");
+        check(!GestureRules.shouldDismissShadeOnSwipeUp(false, false, -110f, 4f, 8f, 42f),
+                "жест, начатый до конца списка, не закрывает шторку после прокрутки к концу");
+        check(!GestureRules.shouldDismissShadeOnSwipeUp(true, false, 70f, 4f, 8f, 42f),
+                "свайп вниз не считается закрытием Quick Shade");
+        check(!GestureRules.shouldDismissShadeOnSwipeUp(true, false, -30f, 2f, 8f, 42f),
+                "короткий свайп вверх не закрывает Quick Shade");
+        check(!GestureRules.shouldDismissShadeOnSwipeUp(true, false, -100f, 90f, 8f, 42f),
+                "диагональное движение не закрывает Quick Shade");
     }
 }

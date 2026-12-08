@@ -18,6 +18,21 @@
 # GitHub не скачиваются, а аннотации читаются через REST API.
 set -uo pipefail
 
+# set -u убивает bash на незаданной переменной мгновенно, оставляя пустой
+# failures.txt и никакой аннотации (так §78-блок обезьяны дал немой код 1 при
+# полностью рабочем приложении — три прогона CI ушли в красноту). EXIT-ловушка
+# срабатывает при любом выходе, включая гибель от set -u и SIGPIPE; флаг
+# NORMAL_EXIT выставляется только в штатных точках завершения, поэтому при
+# аварийной гибели аннотация с последней командой гарантированно появляется.
+NORMAL_EXIT=0
+on_script_exit() {
+    local rc=$?
+    if [ "$NORMAL_EXIT" != "1" ]; then
+        printf '::error title=эмулятор-скрипт::скрипт завершился без штатного итога (код %s); последняя команда: %s\n' "$rc" "$BASH_COMMAND" | cut -c1-700
+    fi
+}
+trap on_script_exit EXIT
+
 PKG="com.doxaiz.launcher"
 OUT="emulator-report"
 mkdir -p "$OUT"
@@ -565,6 +580,7 @@ fi
 if [ "${ONLY_CRASH_SCENARIO:-0}" = "1" ]; then
     # Второй проход: интересует только аварийный возврат выше.
     log "Итог (проход аварийного возврата)"
+    NORMAL_EXIT=1
     if [ -s "$OUT/failures.txt" ]; then
         echo "ПРОВЕРКА НЕ ПРОЙДЕНА:"
         cat "$OUT/failures.txt"
@@ -909,6 +925,87 @@ else
 fi
 endlog
 
+# F-05: повторяемость построения рабочего стола (диагностика, НЕ гейт).
+# Пять принудительных холодных стартов подряд; после каждого — чтение
+# files/doxaiz_build_stats.txt. Отвечают на вопрос «рабочий стол строится
+# каждый раз заново?»: счётчик builds обязан расти монотонно (так и должно
+# быть), но tiles/folders/pages/apps обязаны быть ИДЕНТИЧНЫ от прогона к
+# прогону — состав одного и того же рабочего стола не должен «плавать».
+# Диагностика, не провал: число, а не вердикт (см. AUDIT §81).
+F05_PROBE="${F05_PROBE:-0}"
+if [ "$F05_PROBE" = "1" ]; then
+    log "F-05: пять холодных стартов — стабильность состава рабочего стола"
+    : > "$OUT/f05-probe.txt"
+    for i in 1 2 3 4 5; do
+        adb shell am force-stop "$PKG" >/dev/null 2>&1 || true
+        sleep 2
+        adb shell am start -W -n "$PKG/.MainActivity" >> "$OUT/f05-probe-start-$i.txt" 2>&1 || true
+        sleep 2
+        stats="$(adb shell "run-as $PKG cat files/doxaiz_build_stats.txt" 2>/dev/null | tr -d '\r\n')"
+        echo "run $i: ${stats:-нет данных}" >> "$OUT/f05-probe.txt"
+    done
+    python3 - "$OUT/f05-probe.txt" > "$OUT/f05-probe-compact.txt" <<'PYEOF' || true
+import re, sys
+rows = []
+for line in open(sys.argv[1], encoding='utf-8', errors='replace'):
+    m = dict(re.findall(r'(\w+)=(\d+)', line))
+    if m: rows.append(m)
+if not rows:
+    print('нет данных')
+    raise SystemExit
+out = []
+for k in ('builds', 'builds_no_apps', 'tiles', 'folders', 'pages', 'apps'):
+    v = [int(r[k]) for r in rows if k in r]
+    if v:
+        mark = 'стабильно' if min(v) == max(v) else 'меняется'
+        out.append('%s: %s..%s (%s)' % (k, min(v), max(v), mark))
+print('; '.join(out) if out else 'нет счётчиков')
+PYEOF
+    # ::warning, а не ::notice: GitHub отдаёт не больше 10 notice на шаг —
+    # заметка молча пропадает за картой запусков. Предупреждения считаются
+    # отдельно и доживают до check-run annotations. Это НЕ сбой сборки,
+    # текст прямо так и говорит.
+    printf '::warning title=[%s] f05-probe::%s\n' "$PASS_TAG" "$(cat "$OUT/f05-probe-compact.txt" 2>/dev/null | cut -c1-420)"
+    summary "f05-probe-compact" "$(cat "$OUT/f05-probe-compact.txt" 2>/dev/null)"
+    summary "f05-probe" "$(cat "$OUT/f05-probe.txt")"
+    endlog
+fi
+
+# Опциональный прогон обезьяньего тестирования (AUDIT §78): по умолчанию
+# выключен — рабочий прогон CI обезьяной не трогается. Включается только для
+# релизной проверки:
+#   MONKEY_EVENTS=500 MONKEY_SEED=42 bash .github/scripts/emulator-check.sh
+# --ignore-crashes/--ignore-timeouts собирают все падения, а не первое;
+# seed воспроизводит последовательность при разборе падения.
+# Значения по умолчанию задаём один раз здесь и дальше работаем с обычными
+# переменными: внутри case больше не нужны «${VAR:-0}», и ошибка «unbound
+# variable» класса set -u в этом блоке невозможна в принципе.
+MONKEY_EVENTS="${MONKEY_EVENTS:-0}"
+MONKEY_SEED="${MONKEY_SEED:-42}"
+case "$MONKEY_EVENTS" in
+  ''|*[!0-9]*)
+    : ;;
+  *)
+    if [ "$MONKEY_EVENTS" -gt 0 ]; then
+        log "Обезьянье тестирование (${MONKEY_EVENTS} событий, seed $MONKEY_SEED)"
+        if adb shell monkey -p "$PKG" --throttle 100 --ignore-crashes --ignore-timeouts --ignore-security-exceptions -s "$MONKEY_SEED" -v "$MONKEY_EVENTS" > "$OUT/monkey.txt" 2>&1; then
+            CRASH_N="$(grep -cE 'CRASH:|FATAL EXCEPTION|// CRASH' "$OUT/monkey.txt" || true)"
+            # ::warning, а не ::notice: заметка обрезается лимитом 10 notice на шаг.
+            printf '::warning title=[%s] обезьяна::событий: %s, строк о падении: %s\n' "$PASS_TAG" "$MONKEY_EVENTS" "$CRASH_N"
+        else
+            printf '::warning title=[%s] обезьяна::monkey завершился с ошибкой — см. emulator-report/monkey.txt\n' "$PASS_TAG"
+        fi
+        adb logcat -b crash -d > "$OUT/monkey-crash-buffer.txt" 2>&1 || true
+        # Падение, замеченное обезьяной, — провал проверки, а не заметка:
+        # иначе прогон выглядел бы зелёным с упавшим приложением.
+        if grep -qE 'CRASH:|FATAL EXCEPTION|// CRASH' "$OUT/monkey.txt"; then
+            CRASH_LINE="$(grep -E 'CRASH:|FATAL EXCEPTION|// CRASH' "$OUT/monkey.txt" | head -1 | cut -c1-200)"
+            report_fail "обезьянье тестирование нашло падение: $CRASH_LINE (полный лог: emulator-report/monkey.txt)"
+        fi
+        summary "обезьяна" "MONKEY_EVENTS=$MONKEY_EVENTS seed=$MONKEY_SEED; лог monkey.txt — в артефакте"
+    fi ;;
+esac
+
 log "Итог"
 # Полные дампы и метрики — в отчёт шага: он приложен к run и читается глазами.
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
@@ -928,6 +1025,7 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
         fi
     } >> "$GITHUB_STEP_SUMMARY"
 fi
+NORMAL_EXIT=1
 if [ -s "$OUT/failures.txt" ]; then
     echo "ПРОВЕРКА НЕ ПРОЙДЕНА:"
     cat "$OUT/failures.txt"

@@ -1,7 +1,7 @@
 package com.doxaiz.launcher;
 
 /**
- * Чистые правила жестов, которые нужно проверить без телефона.
+ * Чистые правила жестов каталога и Quick Shade, проверяемые без телефона.
  *
  * Зачем отдельный класс: логика «каталог закрывается свайпом вниз» жила прямо
  * в {@code MainActivity.dispatchTouchEvent} и зависела от координат ACTION_DOWN.
@@ -60,5 +60,37 @@ final class GestureRules {
     static boolean isVerticalSwipe(float dy, float dx, float slopPx, float minUpPx) {
         float need = Math.max(slopPx * 1.6f, minUpPx);
         return Math.abs(dy) > need && Math.abs(dy) > Math.abs(dx) * 1.35f;
+    }
+
+    /**
+     * Не обрабатываем жест лаунчера, начавшийся в строке состояния: её свайп
+     * зарезервирован за SystemUI. Иначе один и тот же pull-down может открыть
+     * системную шторку и собственную панель лаунчера одновременно.
+     */
+    static boolean startsBelowStatusBar(float startY, float statusBarBottomPx, float safetyPx) {
+        float reservedTop = Math.max(0f, statusBarBottomPx) + Math.max(0f, safetyPx);
+        return startY >= reservedTop;
+    }
+
+    /** Проверяет, начался ли касательный жест внутри нижней зоны заданного окна/вью. */
+    static boolean startsInBottomDismissZone(float startY, float bottom, float zoneHeight) {
+        if (bottom <= 0f || zoneHeight <= 0f) return false;
+        return startY >= bottom - zoneHeight && startY <= bottom;
+    }
+
+    /**
+     * Разрешает закрыть панель Quick Shade свайпом вверх, не перехватывая
+     * прокрутку списка. Внизу панели жест закрытия доступен всегда; над ним —
+     * только если вложенный список уже был в конце на ACTION_DOWN (не после
+     * прокрутки до конца тем же самым свайпом).
+     */
+    static boolean shouldDismissShadeOnSwipeUp(boolean startedInDismissZone,
+                                                boolean contentAtBottom,
+                                                float dy, float dx,
+                                                float slopPx, float minSwipePx) {
+        float need = Math.max(Math.max(0f, slopPx) * 1.8f, Math.max(0f, minSwipePx));
+        if (dy >= -need) return false;
+        if (Math.abs(dy) <= Math.abs(dx) * 1.35f) return false;
+        return startedInDismissZone || contentAtBottom;
     }
 }

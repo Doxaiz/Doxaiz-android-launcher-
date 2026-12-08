@@ -65,6 +65,14 @@ public final class ContrastTest {
         return new int[]{r, g, b};
     }
 
+    private static int compositeOver(int foreground, int opaqueBackground) {
+        int[] rgb = flatten(foreground,
+                (opaqueBackground >> 16) & 0xFF,
+                (opaqueBackground >> 8) & 0xFF,
+                opaqueBackground & 0xFF);
+        return 0xFF000000 | (rgb[0] << 16) | (rgb[1] << 8) | rgb[2];
+    }
+
     public static void main(String[] args) {
         // 1. Известные значения WCAG: чёрный/белый = 21:1, одинаковые цвета = 1:1.
         double bw = Legibility.contrastRatio(0, 0, 0, 255, 255, 255);
@@ -82,15 +90,55 @@ public final class ContrastTest {
         double onWallpaper = Legibility.contrastRatio(255, 255, 255, 255, 255, 255);
         check(onWallpaper < 4.5, "белый на белых обоях не проходит порог (так и было)");
 
+        // Индикаторы страниц должны оставаться различимыми поверх неизвестных обоев.
+        int homePlateOnWhite = compositeOver(GlassTheme.PAGE_INDICATOR_PLATE, 0xFFFFFFFF);
+        requireAtLeast(textOn(0xFFFFFFFF, homePlateOnWhite), 4.5,
+                "белый значок домашней страницы на тёмной подложке");
+        requireAtLeast(textOn(GlassTheme.PAGE_INDICATOR_PLATE, 0xFFFFFFFF), 3.0,
+                "активный маркер страницы виден на светлых обоях");
+        int homePlateOnBlack = compositeOver(GlassTheme.PAGE_INDICATOR_PLATE, 0xFF000000);
+        requireAtLeast(textOn(GlassTheme.PAGE_HOME_BORDER, homePlateOnBlack), 3.0,
+                "светлая рамка активного маркера видна на тёмных обоях");
+        requireAtLeast(textOn(GlassTheme.PAGE_INDICATOR_BORDER, 0xFFFFFFFF), 3.0,
+                "рамка неактивной точки страниц видна на светлых обоях");
+        requireAtLeast(textOn(0x99FFFFFF, 0xFF000000), 3.0,
+                "полупрозрачная заливка неактивной точки видна на тёмных обоях");
+
+        // Точки карусели папок лежат прямо на обоях и раньше были чистым белым
+        // (0x55FFFFFF у неактивной) — на светлых обоях контраст падал до 1,0:1.
+        // Теперь они используют ту же пару подложка/рамка, что и маркеры страниц,
+        // поэтому здесь фиксируется и новая пара, и прежний дефект.
+        requireAtLeast(textOn(GlassTheme.PAGE_INDICATOR_PLATE, 0xFFFFFFFF), 3.0,
+                "активная точка карусели папок видна на светлых обоях");
+        requireAtLeast(textOn(GlassTheme.PAGE_HOME_BORDER, homePlateOnBlack), 3.0,
+                "светлая рамка активной точки папок видна на тёмных обоях");
+        requireAtLeast(textOn(GlassTheme.PAGE_INDICATOR_BORDER, 0xFFFFFFFF), 3.0,
+                "рамка неактивной точки папок видна на светлых обоях");
+        requireAtLeast(textOn(0x99FFFFFF, 0xFF000000), 3.0,
+                "заливка неактивной точки папок видна на тёмных обоях");
+        requireBelow(textOn(0xFFFFFFFF, 0xFFFFFFFF), 3.0,
+                "прежняя белая точка папок на светлых обоях была неразличима");
+        requireBelow(textOn(0x55FFFFFF, 0xFFFFFFFF), 3.0,
+                "прежняя полупрозрачная точка папок на светлых обоях была неразличима");
+
         // 2. Скрим при системных обоях. Худший случай — белая картинка под ним.
         for (int dim = 0; dim <= 2; dim++) {
             int[] a = AnimeBackdropView.computeScrimAlphas(dim, true);
             check(a.length == 3, "три зоны скрима");
             check(a[1] >= 150, "средняя зона при системных обоях плотнее: " + a[1]);
-            // Белый текст поверх скрима (8/10/20) на белых обоях.
+            // Белый текст поверх скрима на белых обоях. У «Порцелана» свой
+            // тёплый тёмный оттенок, остальные темы используют SHADE_BG.
             double worst = Legibility.contrastOnLayer(
                     (a[1] << 24) | 0x00080A14, 255, 255, 255, 255, 255, 255);
             check(worst >= 4.5, "скрим dim=" + dim + " даёт " + worst + ":1, нужно 4,5:1");
+            int porcelainBase = AnimeBackdropView.backdropBaseColor(
+                    Prefs.STYLE_CLASSIC_LIGHT, 0xFFF7F4EC);
+            check(porcelainBase == 0xFF18140F, "Порцелан затемняет светлые обои тёплым тёмным тоном");
+            double porcelainWorst = Legibility.contrastOnLayer(
+                    (a[1] << 24) | (porcelainBase & 0x00FFFFFF),
+                    255, 255, 255, 255, 255, 255);
+            check(porcelainWorst >= 4.5, "светлая тема держит белую подпись: "
+                    + porcelainWorst + ":1, нужно 4,5:1");
         }
         // Встроенные обои не должны потемнеть «за компанию».
         int[] builtin = AnimeBackdropView.computeScrimAlphas(Prefs.WALLPAPER_DIM_MEDIUM, false);
@@ -99,11 +147,28 @@ public final class ContrastTest {
         check(builtin[1] == 36, "плотность для встроенных обоев не изменилась");
 
         // 3. Подложка под подпись: подбирается из худшего случая и обязана пройти.
-        int alpha = Legibility.requiredBackdropAlpha(8, 10, 20, 255, 255, 255, 4.5, 190);
+        // Непрозрачность считается по маркеру нового приложения — он контрастирует
+        // с подложкой слабее белого текста, значит именно он ограничивает худший
+        // случай. Порог 4,5:1, а не 3:1: маркер — это символ «•» размером 10–12,5 sp,
+        // то есть мелкий текст, а не графика. При 3,0:1 проверка проходила с
+        // фактическими 3,18:1 и дефект не ловила.
+        int markerR = (GlassTheme.WALLPAPER_NEW_APP_MARKER >> 16) & 0xFF;
+        int markerG = (GlassTheme.WALLPAPER_NEW_APP_MARKER >> 8) & 0xFF;
+        int markerB = GlassTheme.WALLPAPER_NEW_APP_MARKER & 0xFF;
+        int alpha = Legibility.requiredBackdropAlpha(8, 10, 20,
+                markerR, markerG, markerB, 4.5, 190);
         check(alpha > 0 && alpha <= 190, "альфа подложки в разумных пределах: " + alpha);
         double labelContrast = Legibility.contrastOnLayer(
                 (alpha << 24) | 0x00080A14, 255, 255, 255, 255, 255, 255);
         check(labelContrast >= 4.5, "подпись на подложке: " + labelContrast + ":1");
+        int wallpaperLabelBg = compositeOver((alpha << 24) | 0x00080A14, 0xFFFFFFFF);
+        requireAtLeast(textOn(GlassTheme.WALLPAPER_NEW_APP_MARKER, wallpaperLabelBg), 4.5,
+                "зелёный маркер нового приложения читается на самой светлой обложке");
+        // Подложка подбирается под светлые обои, но и на тёмных маркер не должен
+        // терять читаемость — иначе правка починит один край за счёт другого.
+        int darkLabelBg = compositeOver((alpha << 24) | 0x00080A14, 0xFF000000);
+        requireAtLeast(textOn(GlassTheme.WALLPAPER_NEW_APP_MARKER, darkLabelBg), 4.5,
+                "зелёный маркер нового приложения читается на тёмной обложке");
 
         // Просили строже — подложка плотнее (монотонность).
         int stricter = Legibility.requiredBackdropAlpha(8, 10, 20, 255, 255, 255, 10.0, 255);
@@ -118,7 +183,7 @@ public final class ContrastTest {
         // намеренно не трогает Prefs и android.graphics.Color, поэтому работает
         // и в unit-тестах (где Color.argb() вернул бы 0).
         //
-        // Стили перебираем напрямую. Сейчас Кибер-Аниме и Сакура достижимы из
+        // Стили перебираем напрямую. Сейчас Киберпанк и Сакура достижимы из
         // интерфейса (см. SimpleThemeTest), поэтому это не «запасная» проверка,
         // а условие: новая палитра не попадает в выбор темы, пока не проходит
         // пороги контраста по всем трём уровням непрозрачности.
@@ -126,7 +191,7 @@ public final class ContrastTest {
         int[] styles = {
                 Prefs.STYLE_CLASSIC_LIGHT, Prefs.STYLE_CYBER_ANIME,
                 Prefs.STYLE_CLASSIC_DARK, Prefs.STYLE_SAKURA_JADE};
-        String[] styleNames = {"светлая", "кибер-аниме", "графит", "сакура × нефрит"};
+        String[] styleNames = {"порцелан", "киберпанк", "графит", "сакура"};
         for (int si = 0; si < styles.length; si++) {
             for (int op = 0; op <= 2; op++) {
                 GlassTheme t = GlassTheme.createResolved(styles[si], op);
@@ -145,12 +210,112 @@ public final class ContrastTest {
                         "подсказка на пилюле (" + where + ")");
                 requireAtLeast(textOn(t.textSecondary, t.pillBgColor), 4.5,
                         "второстепенный текст на пилюле (" + where + ")");
+                requireAtLeast(textOn(GlassTheme.ACCENT_BLUE_ON_SOFT, GlassTheme.SURFACE_ELEVATED), 4.5,
+                        "акцентная подпись на приподнятой поверхности (" + where + ")");
+                requireAtLeast(textOn(GlassTheme.ACCENT_BLUE, GlassTheme.SURFACE_ELEVATED), 3.0,
+                        "индикатор активной страницы различим (" + where + ")");
+                requireAtLeast(textOn(t.textHint, GlassTheme.SURFACE_ELEVATED), 3.0,
+                        "контур пустой ячейки в превью страницы виден (" + where + ")");
+                requireAtLeast(textOn(GlassTheme.ACCENT_GREEN, GlassTheme.SURFACE_ELEVATED), 4.5,
+                        "подпись главной страницы на карточке (" + where + ")");
+                // Тот же символ «•», только на карточке каталога: это текст, поэтому
+                // порог 4,5:1, а не 3:1. Фактический запас — от 5,53:1 (Порцелан)
+                // до 11,90:1 (Киберпанк), то есть ужесточение ничего не ломает.
+                requireAtLeast(textOn(GlassTheme.ACCENT_GREEN, t.cardBgColor), 4.5,
+                        "маркер нового приложения читается в каталоге (" + where + ")");
+                requireAtLeast(textOn(0xFFFFFFFF, GlassTheme.SWITCH_ON), 3.0,
+                        "значок главной страницы виден на маркере (" + where + ")");
+                int blueBadgeBg = compositeOver(
+                        (GlassTheme.ACCENT_BLUE & 0x00FFFFFF) | 0x26000000,
+                        GlassTheme.SURFACE_ELEVATED);
+                requireAtLeast(textOn(GlassTheme.ACCENT_BLUE_ON_SOFT, blueBadgeBg), 4.5,
+                        "синяя подпись на мягком бейдже готовности (" + where + ")");
+                int greenBadgeText = GlassTheme.LIGHT_SURFACES
+                        ? t.textPrimary : GlassTheme.ACCENT_GREEN;
+                int greenBadgeBg = compositeOver(
+                        (GlassTheme.ACCENT_GREEN & 0x00FFFFFF) | 0x26000000,
+                        GlassTheme.SURFACE_ELEVATED);
+                requireAtLeast(textOn(greenBadgeText, greenBadgeBg), 4.5,
+                        "подпись на мягком зелёном бейдже готовности (" + where + ")");
+                int greenActionBg = compositeOver(
+                        (GlassTheme.ACCENT_GREEN & 0x00FFFFFF) | 0x22000000,
+                        GlassTheme.SURFACE_ELEVATED);
+                requireAtLeast(textOn(greenBadgeText, greenActionBg), 4.5,
+                        "подпись на мягкой зелёной кнопке состояния (" + where + ")");
+                int amberStatusBg = compositeOver(
+                        (GlassTheme.ACCENT_AMBER & 0x00FFFFFF) | 0x26000000,
+                        GlassTheme.POPUP_BG);
+                requireAtLeast(textOn(GlassTheme.ACCENT_AMBER, amberStatusBg), 4.5,
+                        "янтарный статус скриншота читается на мягкой плашке (" + where + ")");
+                int redHistoryBg = compositeOver(
+                        (GlassTheme.ACCENT_RED & 0x00FFFFFF) | 0x28000000,
+                        GlassTheme.POPUP_BG);
+                requireAtLeast(textOn(GlassTheme.ACCENT_RED, redHistoryBg), 4.5,
+                        "красная кнопка очистки истории читается (" + where + ")");
+                int notificationSurface = compositeOver(
+                        GlassTheme.NOTIF_CARD, GlassTheme.SHADE_BG);
+                int otpHistoryBg = compositeOver(
+                        GlassTheme.ACCENT_SOFT_BG, notificationSurface);
+                requireAtLeast(textOn(GlassTheme.ACCENT_GREEN, otpHistoryBg), 4.5,
+                        "код OTP читается на мягкой кнопке истории (" + where + ")");
+                int onAccent = GlassTheme.accentForegroundColor();
+                requireAtLeast(textOn(onAccent, GlassTheme.ACCENT_BLUE), 4.5,
+                        "текст на кнопке синим акцентом (" + where + ")");
+                requireAtLeast(textOn(onAccent, GlassTheme.ACCENT_GREEN), 4.5,
+                        "текст на кнопке зелёным акцентом (" + where + ")");
+                requireAtLeast(textOn(onAccent, GlassTheme.ACCENT_RED), 4.5,
+                        "текст на кнопке красным акцентом (" + where + ")");
                 requireAtLeast(textOn(t.textPrimary, t.chipInactiveBg), 4.5,
                         "текст неактивного чипа (" + where + ")");
 
                 // Активный чип: подпись на заливке — это текст, 4,5:1.
                 requireAtLeast(textOn(t.chipActiveText, t.chipActiveBg), 4.5,
                         "подпись активного чипа (" + where + ")");
+                // Вертикальный регулятор громкости (SoundPanelHelper): глиф
+                // стоит на круглой подложке SHADE_TILE_OFF и раньше был
+                // Color.WHITE. У «Порцелана» эта подложка светлая (#E2D9CA),
+                // поэтому белый давал 1,40:1 — значок громкости исчезал.
+                // Палитра при этом была правильной: проверка «TEXT_PRIMARY на
+                // SHADE_TILE_OFF» в файле уже была, но стояла вне этого цикла,
+                // только для светлой шторки, и потому не ловила применение
+                // литерала в коде. Это ровно разрыв из §37.
+                requireAtLeast(textOn(t.textPrimary, GlassTheme.SHADE_TILE_OFF), 3.0,
+                        "глиф громкости на круглой подложке (" + where + ")");
+                if (GlassTheme.LIGHT_SURFACES) {
+                    requireBelow(textOn(0xFFFFFFFF, GlassTheme.SHADE_TILE_OFF), 3.0,
+                            "прежний белый глиф громкости на светлой подложке был неразличим");
+                }
+                // Кнопки положения Dynamic Bar (DynamicBarHelper): подпись 12,5 sp
+                // на выбранной кнопке лежит на ACCENT_BLUE. Белый литерал здесь
+                // не проходил в трёх тёмных стилях — ACCENT_BLUE у них светлый
+                // (#B9A0FF / #91BCEB / #F0A4BE), 2,20 / 1,98 / 1,95:1.
+                requireAtLeast(
+                        textOn(GlassTheme.accentForegroundColor(), GlassTheme.ACCENT_BLUE),
+                        4.5, "подпись выбранной кнопки положения Dynamic Bar (" + where + ")");
+                if (!GlassTheme.LIGHT_SURFACES) {
+                    requireBelow(textOn(0xFFFFFFFF, GlassTheme.ACCENT_BLUE), 4.5,
+                            "прежняя белая подпись на синем акценте тёмного стиля не читалась ("
+                                    + where + ")");
+                }
+                // Плитка «+ Добавить» внутри модалки папки. Её заливка
+                // 0x4432343C всего на 27 % непрозрачна, и БЕЗ скрима на белых
+                // обоях она сложилась бы в #C8C9CB, а глиф #E6FFFFFF дал бы
+                // 1,59:1. Проверяется именно полная стопка, которую видит
+                // пользователь: обои -> FOLDER_SCRIM -> заливка -> глиф.
+                // Худший случай (белые обои) обязан остаться выше 3:1.
+                int scrimOnWhite = compositeOver(GlassTheme.FOLDER_SCRIM, 0xFFFFFFFF);
+                int plusBox = compositeOver(0x4432343C, scrimOnWhite);
+                int plusGlyph = compositeOver(0xE6FFFFFF, plusBox);
+                requireAtLeast(textOn(plusGlyph, plusBox), 3.0,
+                        "глиф «+ Добавить» на плитке папки поверх белых обоев (" + where + ")");
+                requireAtLeast(textOn(GlassTheme.FOLDER_SCRIM, 0xFFFFFFFF), 3.0,
+                        "скрим папки различим на белых обоях (" + where + ")");
+                requireAtLeast(textOn(0xFFFFFFFF, GlassTheme.TILE_ACTIVE_BLUE), 4.5,
+                        "иконки и подписи активной синей плитки (" + where + ")");
+                requireAtLeast(textOn(0xFFFFFFFF, GlassTheme.TILE_ACTIVE_GREEN), 4.5,
+                        "иконки и подписи активной зелёной плитки (" + where + ")");
+                requireAtLeast(textOn(GlassTheme.SWITCH_THUMB, GlassTheme.SWITCH_OFF), 3.0,
+                        "кружок выключенного переключателя виден во всех темах (" + where + ")");
                 // Выбранный чип виден не только заливкой: в MainActivity активному
                 // чипу ставится рамка chipActiveBorder, и именно она — нетекстовый
                 // индикатор выбора. Проверяем её по порогу 3:1 к пилюле.

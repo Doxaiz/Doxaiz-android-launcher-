@@ -139,7 +139,16 @@ public final class QuickShadeHelper {
         return active ? Color.WHITE : GlassTheme.TEXT_SECONDARY;
     }
 
-    /** Подпись на поверхности шторки (часы, дата, заголовки). */
+    static int tileBackgroundForState(boolean stateKnown, boolean active,
+                                      int activeColor, int inactiveColor) {
+        return !stateKnown ? GlassTheme.SHADE_FIELD
+                : (active ? activeColor : inactiveColor);
+    }
+
+    static int tileForegroundForState(boolean stateKnown, boolean active) {
+        return stateKnown ? onTileColor(active) : onSurfaceColor();
+    }
+
     /**
      * Цвет подписи/иконки на мягкой подложке чипа.
      *
@@ -169,6 +178,11 @@ public final class QuickShadeHelper {
 
     private static int onSurfaceTextColor() {
         return onSurfaceColor();
+    }
+
+    /** Foreground that contrasts with the theme's bright action accents. */
+    private static int onAccentForeground() {
+        return GlassTheme.accentForegroundColor();
     }
 
     public static final class TileSpec {
@@ -258,6 +272,7 @@ public final class QuickShadeHelper {
     private Dialog shadeDialog;
     private Dialog activeChildDialog;
     private LinearLayout shadeRoot;
+    private LinearLayout shadePanel;
     private TextView liveTrafficLabel;
 
     private boolean torchOn = false;
@@ -275,6 +290,7 @@ public final class QuickShadeHelper {
     private boolean cachedHotspotActive = false;
     private long cachedHotspotCheckedMs = 0L;
     private int cachedMaxBrightness = -1;
+    private float cachedShadeScreenHeightDp = -1f;
     private int lastWrittenBrightnessVal = -1;
     private boolean brightnessManualApplied = false;
     private int lastWrittenVolumeStep = -1;
@@ -367,6 +383,11 @@ public final class QuickShadeHelper {
     private int classicPage = 0;
     private float shadeSwipeStartX = 0f;
     private float shadeSwipeStartY = 0f;
+    private float shadeSwipeStartRawY = 0f;
+    private boolean shadeSwipeStartedInDismissZone = false;
+    private boolean shadeSwipeContentAtBottomOnDown = false;
+    private boolean shadeDismissGestureActive = false;
+    private ScrollView activeShadeScroll;
     private final Set<String> expandedNotifKeys = new HashSet<>();
     private final Set<String> expandedGroupPackages = new HashSet<>();
     /**
@@ -475,17 +496,22 @@ public final class QuickShadeHelper {
      */
     public View getShadeContentView() {
         if (!isShowing()) return null;
-        return shadeRoot;
+        return shadePanel;
     }
 
     private void resetTransientShadeState() {
         shadeDialog = null;
         shadeRoot = null;
+        shadePanel = null;
         liveTrafficLabel = null;
         liveNetIcon = null;
         liveNetBadge = null;
         activeNotifScroll = null;
+        activeShadeScroll = null;
         savedNotifScrollY = 0;
+        shadeSwipeStartedInDismissZone = false;
+        shadeSwipeContentAtBottomOnDown = false;
+        shadeDismissGestureActive = false;
         notifFilterMode = NotificationTools.FILTER_ALL;
         notifFilterPackage = "";
         lastDismissedBannerText = "";
@@ -496,6 +522,7 @@ public final class QuickShadeHelper {
         touchDownInHScroll = false;
         lastWrittenBrightnessVal = -1;
         brightnessManualApplied = false;
+        cachedShadeScreenHeightDp = -1f;
         cachedHotspotCheckedMs = 0L;
         lastWrittenVolumeStep = -1;
         lastLiveNetIconKey = "";
@@ -548,7 +575,7 @@ public final class QuickShadeHelper {
         }
         shadeRoot.animate().cancel();
         shadeRoot.animate()
-                .translationY(-dp(220))
+                .translationY(-Math.max(dp(220), shadeRoot.getHeight()))
                 .alpha(0f)
                 .setDuration(145L)
                 .setInterpolator(new android.view.animation.AccelerateInterpolator(1.35f))
@@ -611,30 +638,153 @@ public final class QuickShadeHelper {
         return false;
     }
 
+    /**
+     * Определяет нижнюю зону закрытия в координатах корня и его активной прокрутки.
+     * Жест обрабатывает только shadeRoot.onInterceptTouchEvent(): отдельный
+     * OnTouchListener на ScrollView конкурировал с перехватом родителя и мог
+     * отменять прокрутку/свайп уведомления на середине одного жеста.
+     */
+    private boolean isShadeDismissStart(float rootY) {
+        int rootHeight = shadeRoot != null ? shadeRoot.getHeight() : 0;
+        if (GestureRules.startsInBottomDismissZone(rootY, rootHeight, dp(112))) return true;
+
+        ScrollView scroll = activeShadeScroll;
+        if (scroll == null || scroll.getVisibility() != View.VISIBLE || scroll.getHeight() <= 0) {
+            return false;
+        }
+        int[] location = new int[2];
+        scroll.getLocationOnScreen(location);
+        float scrollBottom = location[1] + scroll.getHeight();
+        return GestureRules.startsInBottomDismissZone(
+                shadeSwipeStartRawY, scrollBottom, dp(96));
+    }
+
+    private void applyShadeSwipeTranslation(float dy) {
+        if (shadeRoot == null) return;
+        float translation = Math.min(0f, dy);
+        shadeRoot.setTranslationY(translation);
+        float progress = Math.min(1f, Math.abs(translation) / Math.max(dp(220), shadeRoot.getHeight()));
+        shadeRoot.setAlpha(Math.max(0.35f, 1f - progress * 0.65f));
+    }
+
+    private void finishShadeSwipe(float dy, boolean canceled) {
+        shadeDismissGestureActive = false;
+        shadeSwipeStartedInDismissZone = false;
+        shadeSwipeContentAtBottomOnDown = false;
+        if (shadeRoot == null) return;
+        if (!canceled && dy < -dp(72)) {
+            dismissAnimated();
+        } else {
+            shadeRoot.animate().translationY(0f).alpha(1f).setDuration(150L)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
+                    .withLayer().start();
+        }
+    }
+
+    static int shadeWidthForWindow(int windowWidthPx, int maxWidthPx) {
+        return Math.max(1, Math.min(Math.max(1, windowWidthPx), Math.max(1, maxWidthPx)));
+    }
+
+    static int connectivityPanelHeightDp(float screenHeightDp) {
+        if (screenHeightDp < 700f) return 108;
+        if (screenHeightDp < 800f) return 116;
+        return 124;
+    }
+
+    static int quickTileHeightDp(float screenHeightDp) {
+        if (screenHeightDp < 700f) return 50;
+        if (screenHeightDp < 800f) return 54;
+        return 58;
+    }
+
+    static int visibleModernTileCount(int tileCount, boolean expanded) {
+        int safeCount = Math.max(0, tileCount);
+        return expanded ? safeCount : Math.min(safeCount, 8);
+    }
+
+    /** Compact floating-panel height, bounded for split-screen and landscape windows. */
+    static int shadePanelHeightForWindow(int availableHeightPx, int minHeightPx, int maxHeightPx) {
+        int available = Math.max(1, availableHeightPx);
+        int minHeight = Math.min(available, Math.max(1, minHeightPx));
+        int maxHeight = Math.min(available, Math.max(minHeight, maxHeightPx));
+        int preferred = Math.round(available * 0.86f);
+        return Math.max(minHeight, Math.min(maxHeight, preferred));
+    }
+
+    private int readShadeWindowWidthPx() {
+        int width = activity.getResources().getDisplayMetrics().widthPixels;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                WindowManager wm = (WindowManager) activity.getSystemService(Context.WINDOW_SERVICE);
+                if (wm != null) {
+                    int boundsWidth = wm.getCurrentWindowMetrics().getBounds().width();
+                    if (boundsWidth > 0) width = boundsWidth;
+                }
+            } catch (RuntimeException ignored) {}
+        }
+        return Math.max(1, width);
+    }
+
+    private int readShadeWindowHeightPx() {
+        int height = activity.getResources().getDisplayMetrics().heightPixels;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                WindowManager wm = (WindowManager) activity.getSystemService(Context.WINDOW_SERVICE);
+                if (wm != null) {
+                    int boundsHeight = wm.getCurrentWindowMetrics().getBounds().height();
+                    if (boundsHeight > 0) height = boundsHeight;
+                }
+            } catch (RuntimeException ignored) {}
+        }
+        return Math.max(1, height);
+    }
+
+    private float readShadeScreenHeightDp() {
+        if (cachedShadeScreenHeightDp > 0f) return cachedShadeScreenHeightDp;
+        float density = activity.getResources().getDisplayMetrics().density;
+        if (density <= 0f) density = 1f;
+        cachedShadeScreenHeightDp = Math.max(1f, readShadeWindowHeightPx() / density);
+        return cachedShadeScreenHeightDp;
+    }
+
     public void show() {
         show(TAB_CONTROL);
     }
 
     public void show(int initialTab) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
-        dismiss();
         Prefs prefs = host.getPrefs();
-        if (prefs.getShadeStyle() == Prefs.SHADE_STYLE_CLASSIC) {
-            currentTab = TAB_CONTROL;
-        } else {
-            currentTab = (initialTab == TAB_NOTIFICATIONS) ? TAB_NOTIFICATIONS : TAB_CONTROL;
+        int requestedTab = prefs.getShadeStyle() == Prefs.SHADE_STYLE_CLASSIC
+                ? TAB_CONTROL
+                : ((initialTab == TAB_NOTIFICATIONS) ? TAB_NOTIFICATIONS : TAB_CONTROL);
+        if (isShowing()) {
+            // Повторный жест/вызов не создаёт ещё одно окно поверх уже открытой шторки.
+            // Если запросили другую вкладку, переключаем текущее окно на месте.
+            if (currentTab != requestedTab) {
+                dismissChildDialog();
+                currentTab = requestedTab;
+                savedNotifScrollY = 0;
+                rebuildShadeContent();
+            }
+            return;
         }
+        dismiss();
+        currentTab = requestedTab;
         gridExpanded = false;
         classicPage = 0;
 
         shadeDialog = new Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
         Window w = shadeDialog.getWindow();
         if (w != null) {
-            w.setBackgroundDrawable(GlassTheme.makeRoundedRect(GlassTheme.SHADE_BG, 0));
-            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            w.setBackgroundDrawable(GlassTheme.makeRoundedRect(Color.TRANSPARENT, 0));
+            // Подложка затемняет рабочий стол, а сама шторка ограничена карточкой;
+            // на широких окнах её ширина не превышает 560dp.
+            int shadeWidth = shadeWidthForWindow(readShadeWindowWidthPx(), dp(560));
+            w.setLayout(shadeWidth, ViewGroup.LayoutParams.MATCH_PARENT);
+            w.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
             w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-            w.setStatusBarColor(GlassTheme.SHADE_BG);
-            w.setNavigationBarColor(GlassTheme.SHADE_BG);
+            w.setStatusBarColor(0x88000000);
+            w.setNavigationBarColor(0xAA000000);
             if (Build.VERSION.SDK_INT >= 28) {
                 WindowManager.LayoutParams lp = w.getAttributes();
                 lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
@@ -651,13 +801,31 @@ public final class QuickShadeHelper {
                 if (act == MotionEvent.ACTION_DOWN) {
                     shadeSwipeStartX = ev.getX();
                     shadeSwipeStartY = ev.getY();
+                    shadeSwipeStartRawY = ev.getRawY();
+                    shadeDismissGestureActive = false;
                     touchDownInHScroll = isTouchInsideHorizontalScroll(this, ev.getRawX(), ev.getRawY());
+                    shadeSwipeStartedInDismissZone = isShadeDismissStart(shadeSwipeStartY);
+                    // Фиксируем позицию на ACTION_DOWN: прокрутка, которая сама
+                    // дошла до конца, не должна закрыть панель этим же жестом.
+                    shadeSwipeContentAtBottomOnDown = activeShadeScroll == null
+                            || !activeShadeScroll.canScrollVertically(1);
+                } else if (shadeDismissGestureActive) {
+                    return true;
                 } else if (act == MotionEvent.ACTION_MOVE && ev.getPointerCount() == 1) {
                     if (touchDownInHScroll || activeNotifSwiping || inlineReplyActive) {
                         return false;
                     }
                     float dx = ev.getX() - shadeSwipeStartX;
                     float dy = ev.getY() - shadeSwipeStartY;
+                    boolean startedInDismissZone = shadeSwipeStartedInDismissZone;
+                    boolean contentAtBottom = shadeSwipeContentAtBottomOnDown;
+                    if (GestureRules.shouldDismissShadeOnSwipeUp(
+                            startedInDismissZone, contentAtBottom, dy, dx,
+                            dp(8), dp(42))) {
+                        shadeDismissGestureActive = true;
+                        performHaptic(this);
+                        return true;
+                    }
                     int tabSwipeThreshold = (currentTab == TAB_NOTIFICATIONS) ? dp(84) : dp(52);
                     if (host.getPrefs().getShadeStyle() == Prefs.SHADE_STYLE_MODERN
                             && Math.abs(dx) > tabSwipeThreshold && Math.abs(dx) > Math.abs(dy) * 1.6f) {
@@ -677,15 +845,55 @@ public final class QuickShadeHelper {
                     }
                 } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
                     touchDownInHScroll = false;
+                    shadeSwipeStartedInDismissZone = false;
+                    shadeSwipeContentAtBottomOnDown = false;
                 }
                 return super.onInterceptTouchEvent(ev);
             }
+
+            @Override
+            public boolean onTouchEvent(MotionEvent ev) {
+                if (!shadeDismissGestureActive) return super.onTouchEvent(ev);
+                int act = ev.getActionMasked();
+                if (act == MotionEvent.ACTION_MOVE) {
+                    applyShadeSwipeTranslation(ev.getRawY() - shadeSwipeStartRawY);
+                    return true;
+                }
+                if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                    finishShadeSwipe(ev.getRawY() - shadeSwipeStartRawY,
+                            act == MotionEvent.ACTION_CANCEL);
+                    touchDownInHScroll = false;
+                    return true;
+                }
+                return true;
+            }
         };
         shadeRoot.setOrientation(LinearLayout.VERTICAL);
-        shadeRoot.setBackgroundColor(GlassTheme.SHADE_BG);
-        int topInset = Math.max(dp(26), readShadeTopInset() + dp(6));
-        int botInset = Math.max(dp(16), readShadeBottomInset() + dp(6));
-        shadeRoot.setPadding(dp(16), topInset, dp(16), botInset);
+        shadeRoot.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        // Затемняющий scrim — не поверхность темы; остаётся чёрным во всех стилях.
+        shadeRoot.setBackgroundColor(Color.argb(136, 0, 0, 0));
+        shadeRoot.setClickable(true);
+        shadeRoot.setOnClickListener(v -> dismissAnimated());
+
+        int topMargin = Math.max(dp(30), readShadeTopInset() + dp(8));
+        int bottomMargin = Math.max(dp(24), readShadeBottomInset() + dp(8));
+        int availableHeight = readShadeWindowHeightPx() - topMargin - bottomMargin;
+        int panelHeight = shadePanelHeightForWindow(availableHeight, dp(520), dp(760));
+
+        shadePanel = new LinearLayout(activity);
+        shadePanel.setOrientation(LinearLayout.VERTICAL);
+        shadePanel.setBackground(GlassTheme.makeRoundedRect(
+                GlassTheme.SHADE_BG, dp(28), GlassTheme.CARD_BORDER_LIVE, dp(1)));
+        shadePanel.setClipToOutline(true);
+        shadePanel.setElevation(dp(8));
+        shadePanel.setClickable(true);
+        shadePanel.setOnClickListener(v -> { /* Keep empty taps inside the card. */ });
+        shadePanel.setPadding(dp(14), dp(8), dp(14), dp(8));
+        LinearLayout.LayoutParams panelLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, panelHeight);
+        panelLp.setMargins(dp(8), topMargin, dp(8), bottomMargin);
+        panelLp.gravity = Gravity.CENTER_HORIZONTAL;
+        shadeRoot.addView(shadePanel, panelLp);
 
         rebuildShadeContent();
 
@@ -851,6 +1059,13 @@ public final class QuickShadeHelper {
         return readSystemBarDimen("navigation_bar_height");
     }
 
+    // getIdentifier помечен как нерекомендуемый, потому что вместо него обычно
+    // есть R.foo.bar. Здесь такой замены нет в принципе: «status_bar_height» и
+    // «navigation_bar_height» — dimen-ресурсы самой платформы (пакет "android"),
+    // а не наши, поэтому в нашем R их не существует. Вызов обёрнут в try/catch
+    // с возвратом 0, то есть на прошивке без ресурса панель просто не получит
+    // отступа. См. AUDIT §72.
+    @android.annotation.SuppressLint("DiscouragedApi")
     private int readSystemBarDimen(String name) {
         try {
             int resId = activity.getResources().getIdentifier(name, "dimen", "android");
@@ -861,7 +1076,7 @@ public final class QuickShadeHelper {
     }
 
     private void rebuildShadeContent() {
-        if (shadeRoot == null) return;
+        if (shadeRoot == null || shadePanel == null) return;
         if (activeNotifScroll != null) {
             savedNotifScrollY = activeNotifScroll.getScrollY();
         }
@@ -875,7 +1090,8 @@ public final class QuickShadeHelper {
         activeNotifSwiping = false;
         pendingDeferredRefresh = false;
         activeNotifScroll = null;
-        shadeRoot.removeAllViews();
+        activeShadeScroll = null;
+        shadePanel.removeAllViews();
         liveTrafficLabel = null;
         liveNetIcon = null;
         liveNetBadge = null;
@@ -888,11 +1104,11 @@ public final class QuickShadeHelper {
         hasFrameNetSnapshot = true;
         try {
             if (isClassic) {
-                buildClassicShade(shadeRoot, prefs);
+                buildClassicShade(shadePanel, prefs);
             } else if (currentTab == TAB_CONTROL) {
-                buildModernControlCenter(shadeRoot, prefs);
+                buildModernControlCenter(shadePanel, prefs);
             } else {
-                buildModernNotificationCenter(shadeRoot, prefs);
+                buildModernNotificationCenter(shadePanel, prefs);
             }
         } finally {
             hasFrameNetSnapshot = false;
@@ -931,7 +1147,7 @@ public final class QuickShadeHelper {
         scroll.setVerticalScrollBarEnabled(false);
         LinearLayout body = new LinearLayout(activity);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(0, dp(10), 0, dp(12));
+        body.setPadding(0, dp(6), 0, dp(8));
 
         if (prefs.isShowNetSpeed()) {
             body.addView(buildNetSpeedPill());
@@ -948,7 +1164,7 @@ public final class QuickShadeHelper {
         exLp.topMargin = dp(2);
         chevBtn.setLayoutParams(exLp);
         ImageView chevIc = VectorGlyphs.makeIconView(
-                activity, gridExpanded ? "chevron_up" : "chevron_down", 22, 0xCCFFFFFF);
+                activity, gridExpanded ? "chevron_up" : "chevron_down", 22, onSurfaceColor());
         FrameLayout.LayoutParams ciLp = new FrameLayout.LayoutParams(dp(22), dp(22));
         ciLp.gravity = Gravity.CENTER;
         chevBtn.addView(chevIc, ciLp);
@@ -960,6 +1176,7 @@ public final class QuickShadeHelper {
         body.addView(chevBtn);
 
         scroll.addView(body);
+        activeShadeScroll = scroll;
         root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
@@ -970,7 +1187,7 @@ public final class QuickShadeHelper {
         LinearLayout header = new LinearLayout(activity);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(2), dp(2), dp(2), dp(6));
+        header.setPadding(dp(2), 0, dp(2), dp(4));
 
         Date now = new Date();
         LinearLayout left = new LinearLayout(activity);
@@ -979,7 +1196,7 @@ public final class QuickShadeHelper {
         TextView clockTv = new TextView(activity);
         clockTv.setText(formatTime(now));
         clockTv.setTextColor(onSurfaceTextColor());
-        clockTv.setTextSize(32f);
+        clockTv.setTextSize(28f);
         clockTv.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
         left.addView(clockTv);
 
@@ -990,7 +1207,7 @@ public final class QuickShadeHelper {
         }
         dateTv.setText(dStr);
         dateTv.setTextColor(GlassTheme.TEXT_SECONDARY);
-        dateTv.setTextSize(13f);
+        dateTv.setTextSize(12f);
         left.addView(dateTv);
 
         header.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -1048,14 +1265,14 @@ public final class QuickShadeHelper {
     private View makeHeaderIconBtn(String glyph, String desc) {
         FrameLayout btn = new FrameLayout(activity);
         btn.setContentDescription(desc);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(36), dp(36));
-        lp.leftMargin = dp(4);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(34), dp(34));
+        lp.leftMargin = dp(3);
         btn.setLayoutParams(lp);
         // Doxaiz 4.6: чистые минималистичные иконки шапки без тяжёлых круглых рамок
         btn.setBackgroundColor(Color.TRANSPARENT);
 
-        ImageView iv = VectorGlyphs.makeIconView(activity, glyph, 20, onSurfaceColor());
-        FrameLayout.LayoutParams iLp = new FrameLayout.LayoutParams(dp(20), dp(20));
+        ImageView iv = VectorGlyphs.makeIconView(activity, glyph, 18, onSurfaceColor());
+        FrameLayout.LayoutParams iLp = new FrameLayout.LayoutParams(dp(18), dp(18));
         iLp.gravity = Gravity.CENTER;
         btn.addView(iv, iLp);
         return btn;
@@ -1070,10 +1287,10 @@ public final class QuickShadeHelper {
         pill.setOrientation(LinearLayout.HORIZONTAL);
         pill.setGravity(Gravity.CENTER_VERTICAL);
         pill.setBackground(GlassTheme.makeRoundedRect(GlassTheme.SHADE_FIELD, dp(16)));
-        pill.setPadding(dp(12), dp(9), dp(14), dp(9));
+        pill.setPadding(dp(12), dp(7), dp(12), dp(7));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(12);
+        lp.bottomMargin = dp(8);
         pill.setLayoutParams(lp);
 
         String netType = resolveActiveNetTypeLabel();
@@ -1118,22 +1335,24 @@ public final class QuickShadeHelper {
         LinearLayout row = new LinearLayout(activity);
         row.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(154));
-        rowLp.bottomMargin = dp(12);
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(connectivityPanelHeightDp(readShadeScreenHeightDp())));
+        rowLp.bottomMargin = dp(8);
         row.setLayoutParams(rowLp);
 
         LinearLayout leftCol = new LinearLayout(activity);
         leftCol.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams lcLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        lcLp.rightMargin = dp(10);
+        lcLp.rightMargin = dp(8);
         leftCol.setLayoutParams(lcLp);
 
-        boolean wifiOn = isTileActive("wifi");
-        boolean mobOn = isTileActive("mobile");
+        boolean wifiConnected = isTileActive("wifi");
+        boolean mobileConnected = isTileActive("mobile");
 
         View wifiCard = buildConnectivityBigTile(
-                "wifi", "Wi-Fi", wifiOn ? readWifiSubtext() : "Откл.",
-                wifiOn ? GlassTheme.TILE_ACTIVE_BLUE : GlassTheme.TILE_INACTIVE,
+                "wifi", "Wi-Fi", wifiConnected ? readWifiSubtext() : "Статус не подтверждён",
+                !isTileStateKnown("wifi") ? GlassTheme.SHADE_FIELD
+                        : GlassTheme.TILE_ACTIVE_BLUE,
                 v -> {
                     performHaptic(v);
                     showWifiPopupCard();
@@ -1146,12 +1365,13 @@ public final class QuickShadeHelper {
         );
         LinearLayout.LayoutParams wcLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        wcLp.bottomMargin = dp(10);
+        wcLp.bottomMargin = dp(6);
         leftCol.addView(wifiCard, wcLp);
 
         View mobileCard = buildConnectivityBigTile(
-                "mobile", "Данные", mobOn ? readMobileSubtext() : "Откл.",
-                mobOn ? GlassTheme.TILE_ACTIVE_GREEN : GlassTheme.TILE_INACTIVE,
+                "mobile", "Данные", mobileConnected ? readMobileSubtext() : "Статус не подтверждён",
+                !isTileStateKnown("mobile") ? GlassTheme.SHADE_FIELD
+                        : GlassTheme.TILE_ACTIVE_GREEN,
                 v -> {
                     performHaptic(v);
                     showMobileDataPopupCard();
@@ -1172,7 +1392,7 @@ public final class QuickShadeHelper {
 
         View brightSlider = buildVerticalSlider(true);
         LinearLayout.LayoutParams bsLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        bsLp.rightMargin = dp(10);
+        bsLp.rightMargin = dp(8);
         rightCol.addView(brightSlider, bsLp);
 
         View volSlider = buildVerticalSlider(false);
@@ -1186,9 +1406,13 @@ public final class QuickShadeHelper {
             String glyph, String title, String sub, int bgColor,
             View.OnClickListener onClick, View.OnLongClickListener onLongClick
     ) {
+        boolean active = bgColor == GlassTheme.TILE_ACTIVE_BLUE
+                || bgColor == GlassTheme.TILE_ACTIVE_GREEN;
+        int tileForeground = active ? Color.WHITE : onSurfaceColor();
+        int tileSecondary = active ? Color.WHITE : onCardSecondary();
         FrameLayout card = new FrameLayout(activity);
-        card.setBackground(GlassTheme.makeRoundedRect(bgColor, dp(20)));
-        card.setPadding(dp(14), dp(10), dp(12), dp(10));
+        card.setBackground(GlassTheme.makeRoundedRect(bgColor, dp(18)));
+        card.setPadding(dp(11), dp(8), dp(10), dp(8));
 
         LinearLayout inner = new LinearLayout(activity);
         inner.setOrientation(LinearLayout.HORIZONTAL);
@@ -1196,9 +1420,9 @@ public final class QuickShadeHelper {
         card.addView(inner, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        ImageView ic = VectorGlyphs.makeIconView(activity, glyph, 22, onSurfaceColor());
-        LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(dp(22), dp(22));
-        icLp.rightMargin = dp(11);
+        ImageView ic = VectorGlyphs.makeIconView(activity, glyph, 20, tileForeground);
+        LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(dp(20), dp(20));
+        icLp.rightMargin = dp(8);
         inner.addView(ic, icLp);
 
         LinearLayout texts = new LinearLayout(activity);
@@ -1206,8 +1430,8 @@ public final class QuickShadeHelper {
 
         TextView t = new TextView(activity);
         t.setText(title);
-        t.setTextColor(onSurfaceTextColor());
-        t.setTextSize(13.5f);
+        t.setTextColor(tileForeground);
+        t.setTextSize(13f);
         t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         t.setSingleLine(true);
         t.setEllipsize(TextUtils.TruncateAt.END);
@@ -1215,8 +1439,8 @@ public final class QuickShadeHelper {
 
         TextView s = new TextView(activity);
         s.setText(sub);
-        s.setTextColor(onCardSecondary());
-        s.setTextSize(11f);
+        s.setTextColor(tileSecondary);
+        s.setTextSize(10.5f);
         s.setSingleLine(true);
         s.setEllipsize(TextUtils.TruncateAt.END);
         texts.addView(s);
@@ -1225,7 +1449,7 @@ public final class QuickShadeHelper {
 
         TextView corner = new TextView(activity);
         corner.setText("◢");
-        corner.setTextColor(onSurfaceColor());
+        corner.setTextColor(tileForeground);
         corner.setTextSize(8f);
         FrameLayout.LayoutParams cLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1271,7 +1495,7 @@ public final class QuickShadeHelper {
                 final boolean autoNow = isAutoBrightnessOn();
                 TextView autoBtn = new TextView(activity);
                 autoBtn.setText("A");
-                autoBtn.setTextColor(onSurfaceTextColor());
+                autoBtn.setTextColor(onTileColor(autoNow));
                 autoBtn.setTextSize(10.5f);
                 autoBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
                 autoBtn.setGravity(Gravity.CENTER);
@@ -1295,11 +1519,12 @@ public final class QuickShadeHelper {
             });
         }
 
+        final int sliderFillForeground = GlassTheme.LIGHT_SURFACES ? Color.WHITE : 0xFF18181B;
         final ImageView iconIv = VectorGlyphs.makeIconView(
                 activity,
                 isBrightness ? "sun" : "volume",
                 21,
-                isBrightness ? GlassTheme.ACCENT_AMBER : 0xFF18181B
+                sliderFillForeground
         );
         FrameLayout.LayoutParams iLp = new FrameLayout.LayoutParams(dp(21), dp(21));
         iLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
@@ -1308,7 +1533,7 @@ public final class QuickShadeHelper {
 
         final Runnable renderFill = () -> {
             int h = container.getHeight();
-            if (h <= 0) h = dp(154);
+            if (h <= 0) h = dp(connectivityPanelHeightDp(readShadeScreenHeightDp()));
             int fillH = Math.max(dp(30), Math.round(h * level[0]));
             ViewGroup.LayoutParams lp = fillView.getLayoutParams();
             lp.height = fillH;
@@ -1318,17 +1543,14 @@ public final class QuickShadeHelper {
             // Поверх заливки ползунка: плотная заливка светлая в тёмных стилях
             // (белая) и тёмный акцент в светлой палитре, поэтому цвет подписи
             // зависит от уровня, а не от темы.
-            pctTv.setTextColor(level[0] > 0.85f && !GlassTheme.LIGHT_SURFACES
-                    ? 0xFF18181B : 0xFFFFFFFF);
-            if (!isBrightness) {
-                iconIv.setImageDrawable(VectorGlyphs.create(
-                        activity,
-                        pct <= 2 ? "mute" : "volume",
-                        21,
-                        (GlassTheme.LIGHT_SURFACES || level[0] < 0.24f)
-                                ? Color.WHITE : 0xFF18181B
-                ));
-            }
+            pctTv.setTextColor(level[0] > 0.85f
+                    ? sliderFillForeground : onSurfaceColor());
+            iconIv.setImageDrawable(VectorGlyphs.create(
+                    activity,
+                    isBrightness ? "sun" : (pct <= 2 ? "mute" : "volume"),
+                    21,
+                    sliderFillForeground
+            ));
         };
         container.post(renderFill);
 
@@ -1367,7 +1589,9 @@ public final class QuickShadeHelper {
         grid.setOrientation(LinearLayout.VERTICAL);
 
         List<String> displayList = new ArrayList<>(tileIds);
-        int maxCount = expanded ? displayList.size() : Math.min(displayList.size(), 16);
+        // В компактном центре управления сначала показываем одну страницу (2×4 плитки);
+        // дополнительные переключатели раскрываются по нажатию, а не растягивают первый экран.
+        int maxCount = visibleModernTileCount(displayList.size(), expanded);
         List<String> shown = new ArrayList<>(displayList.subList(0, maxCount));
         if (expanded) {
             shown.add("__add__");
@@ -1379,7 +1603,7 @@ public final class QuickShadeHelper {
             row.setOrientation(LinearLayout.HORIZONTAL);
             LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rLp.bottomMargin = dp(expanded ? 12 : 10);
+            rLp.bottomMargin = dp(expanded ? 8 : 6);
             row.setLayoutParams(rLp);
 
             for (int c = 0; c < cols; c++) {
@@ -1391,11 +1615,11 @@ public final class QuickShadeHelper {
                             : buildSquircleTileCell(id, expanded);
                     LinearLayout.LayoutParams cellLp = new LinearLayout.LayoutParams(
                             0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                    if (c < cols - 1) cellLp.rightMargin = dp(10);
+                    if (c < cols - 1) cellLp.rightMargin = dp(8);
                     row.addView(cell, cellLp);
                 } else {
                     LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(0, 1, 1f);
-                    if (c < cols - 1) spLp.rightMargin = dp(10);
+                    if (c < cols - 1) spLp.rightMargin = dp(8);
                     row.addView(new View(activity), spLp);
                 }
             }
@@ -1409,18 +1633,22 @@ public final class QuickShadeHelper {
         if (spec == null) return new View(activity);
 
         boolean active = isTileActive(tileId);
-        int bgColor = active ? GlassTheme.TILE_ACTIVE_BLUE : GlassTheme.TILE_INACTIVE;
+        boolean stateKnown = isTileStateKnown(tileId);
+        int bgColor = tileBackgroundForState(
+                stateKnown, active, GlassTheme.TILE_ACTIVE_BLUE, GlassTheme.TILE_INACTIVE);
+        int tileForeground = tileForegroundForState(stateKnown, active);
 
         LinearLayout wrap = new LinearLayout(activity);
         wrap.setOrientation(LinearLayout.VERTICAL);
         wrap.setGravity(Gravity.CENTER_HORIZONTAL);
 
         FrameLayout box = new FrameLayout(activity);
-        box.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(64)));
-        box.setBackground(GlassTheme.makeRoundedRect(bgColor, dp(18)));
+        box.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(quickTileHeightDp(readShadeScreenHeightDp()))));
+        box.setBackground(GlassTheme.makeRoundedRect(bgColor, dp(16)));
 
-        ImageView iv = VectorGlyphs.makeIconView(activity, resolveTileGlyph(tileId, spec), 23, onSurfaceColor());
-        FrameLayout.LayoutParams iLp = new FrameLayout.LayoutParams(dp(23), dp(23));
+        ImageView iv = VectorGlyphs.makeIconView(activity, resolveTileGlyph(tileId, spec), 21, tileForeground);
+        FrameLayout.LayoutParams iLp = new FrameLayout.LayoutParams(dp(21), dp(21));
         iLp.gravity = Gravity.CENTER;
         box.addView(iv, iLp);
 
@@ -1428,7 +1656,7 @@ public final class QuickShadeHelper {
             FrameLayout cornerHit = new FrameLayout(activity);
             TextView tri = new TextView(activity);
             tri.setText("◢");
-            tri.setTextColor(onSurfaceColor());
+            tri.setTextColor(tileForeground);
             tri.setTextSize(7f);
             FrameLayout.LayoutParams tLp = new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1457,11 +1685,11 @@ public final class QuickShadeHelper {
             TextView lbl = new TextView(activity);
             lbl.setText(resolveTileLabel(tileId, spec));
             lbl.setTextColor(onSurfaceTextColor());
-            lbl.setTextSize(11f);
+            lbl.setTextSize(10.5f);
             lbl.setGravity(Gravity.CENTER);
             lbl.setMaxLines(2);
             lbl.setEllipsize(TextUtils.TruncateAt.END);
-            lbl.setPadding(dp(2), dp(5), dp(2), 0);
+            lbl.setPadding(dp(2), dp(4), dp(2), 0);
             wrap.addView(lbl);
         }
 
@@ -1483,12 +1711,13 @@ public final class QuickShadeHelper {
         wrap.setGravity(Gravity.CENTER_HORIZONTAL);
 
         FrameLayout box = new FrameLayout(activity);
-        box.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(64)));
+        box.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(quickTileHeightDp(readShadeScreenHeightDp()))));
         GradientDrawable dashed = new GradientDrawable();
         dashed.setShape(GradientDrawable.RECTANGLE);
         dashed.setCornerRadius(dp(18));
         dashed.setColor(GlassTheme.SHADE_FIELD);
-        dashed.setStroke(dp(1), 0x45FFFFFF);
+        dashed.setStroke(dp(1), GlassTheme.ACCENT_BLUE);
         box.setBackground(dashed);
 
         ImageView plus = VectorGlyphs.makeIconView(activity, "plus", 22, onSurfaceColor());
@@ -1559,6 +1788,7 @@ public final class QuickShadeHelper {
 
         scroll.addView(body);
         activeNotifScroll = scroll;
+        activeShadeScroll = scroll;
         if (savedNotifScrollY > 0) {
             final int targetY = savedNotifScrollY;
             scroll.post(() -> scroll.scrollTo(0, targetY));
@@ -1845,7 +2075,7 @@ public final class QuickShadeHelper {
 
                 // Doxaiz 4.1: быстрая кнопка «Отключить уведомления» для приложения
                 FrameLayout muteGrpBtn = new FrameLayout(activity);
-                muteGrpBtn.setBackground(GlassTheme.makeRoundedRect(0x22FFFFFF, dp(9)));
+                muteGrpBtn.setBackground(GlassTheme.makeRoundedRect(GlassTheme.SHADE_TILE_OFF, dp(9)));
                 muteGrpBtn.setPadding(dp(7), dp(4), dp(7), dp(4));
                 muteGrpBtn.setContentDescription("Отключить уведомления приложения");
                 ImageView mgIco = VectorGlyphs.makeIconView(activity, "mute", 14, GlassTheme.TEXT_SECONDARY);
@@ -1937,7 +2167,7 @@ public final class QuickShadeHelper {
 
         // Doxaiz 4.1: быстрая кнопка настроек/отключения уведомлений этого приложения
         FrameLayout muteStackBtn = new FrameLayout(activity);
-        muteStackBtn.setBackground(GlassTheme.makeRoundedRect(0x1EFFFFFF, dp(9)));
+        muteStackBtn.setBackground(GlassTheme.makeRoundedRect(GlassTheme.SHADE_TILE_OFF, dp(9)));
         muteStackBtn.setPadding(dp(6), dp(3), dp(6), dp(3));
         muteStackBtn.setContentDescription("Отключить уведомления приложения");
         ImageView msIco = VectorGlyphs.makeIconView(activity, "mute", 13, GlassTheme.TEXT_SECONDARY);
@@ -1965,7 +2195,7 @@ public final class QuickShadeHelper {
 
         TextView stCnt = new TextView(activity);
         stCnt.setText(group.size() + " ▾");
-        stCnt.setTextColor(GlassTheme.ACCENT_BLUE);
+        stCnt.setTextColor(GlassTheme.ACCENT_BLUE_ON_SOFT);
         stCnt.setTextSize(11f);
         stCnt.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         stackPill.addView(stCnt);
@@ -2156,7 +2386,8 @@ public final class QuickShadeHelper {
             clearBtn.setTextColor(GlassTheme.ACCENT_RED);
             clearBtn.setTextSize(12.5f);
             clearBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-            clearBtn.setBackground(GlassTheme.makeRoundedRect(0x28EF4444, dp(12)));
+            clearBtn.setBackground(GlassTheme.makeRoundedRect(
+                    (GlassTheme.ACCENT_RED & 0x00FFFFFF) | 0x28000000, dp(12)));
             clearBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
             clearBtn.setOnClickListener(v -> {
                 performHaptic(v);
@@ -2188,7 +2419,7 @@ public final class QuickShadeHelper {
 
             searchInput.setBackground(null);
             searchInput.setHint("Поиск по истории, кодам, приложениям...");
-            searchInput.setHintTextColor(0x78FFFFFF);
+            searchInput.setHintTextColor(GlassTheme.TEXT_MUTED);
             searchInput.setTextColor(onSurfaceTextColor());
             searchInput.setTextSize(13.5f);
             searchInput.setSingleLine(true);
@@ -2410,14 +2641,14 @@ public final class QuickShadeHelper {
         chip.setBackground(GlassTheme.makePill(GlassTheme.TILE_ACTIVE_GREEN));
         chip.setPadding(dp(11), dp(5), dp(12), dp(5));
 
-        ImageView ico = VectorGlyphs.makeIconView(activity, "copy", 13, onSurfaceColor());
+        ImageView ico = VectorGlyphs.makeIconView(activity, "copy", 13, onTileColor(true));
         LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(dp(13), dp(13));
         iLp.rightMargin = dp(5);
         chip.addView(ico, iLp);
 
         TextView tv = new TextView(activity);
         tv.setText("Копировать " + otpCode);
-        tv.setTextColor(onSurfaceTextColor());
+        tv.setTextColor(onTileColor(true));
         tv.setTextSize(12f);
         tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         chip.addView(tv);
@@ -2490,13 +2721,13 @@ public final class QuickShadeHelper {
         if (item.clearable) {
             dismissBackdrop.setBackground(GlassTheme.makeRoundedRect(GlassTheme.ACCENT_RED, dp(20)));
             dismissBackdrop.setAlpha(0f);
-            ImageView leftTrash = VectorGlyphs.makeIconView(activity, "trash", 18, onSurfaceColor());
+            ImageView leftTrash = VectorGlyphs.makeIconView(activity, "trash", 18, onAccentForeground());
             FrameLayout.LayoutParams ltLp = new FrameLayout.LayoutParams(dp(18), dp(18));
             ltLp.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
             ltLp.leftMargin = dp(20);
             dismissBackdrop.addView(leftTrash, ltLp);
 
-            ImageView rightTrash = VectorGlyphs.makeIconView(activity, "trash", 18, onSurfaceColor());
+            ImageView rightTrash = VectorGlyphs.makeIconView(activity, "trash", 18, onAccentForeground());
             FrameLayout.LayoutParams rtLp = new FrameLayout.LayoutParams(dp(18), dp(18));
             rtLp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
             rtLp.rightMargin = dp(20);
@@ -2509,7 +2740,7 @@ public final class QuickShadeHelper {
         final LinearLayout card = new LinearLayout(activity);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(GlassTheme.makeRoundedRect(
-                isSilent ? 0xFF1E1E22 : GlassTheme.NOTIF_CARD, dp(20)));
+                isSilent ? GlassTheme.SHADE_FIELD : GlassTheme.NOTIF_CARD, dp(20)));
         card.setPadding(dp(14), dp(12), dp(14), dp(12));
 
         LinearLayout topRow = new LinearLayout(activity);
@@ -2584,7 +2815,8 @@ public final class QuickShadeHelper {
             for (int i = 0; i < item.messageLines.size(); i++) {
                 TextView lineTv = new TextView(activity);
                 lineTv.setText(item.messageLines.get(i));
-                lineTv.setTextColor(i == item.messageLines.size() - 1 ? 0xEEFFFFFF : 0xB8FFFFFF);
+                lineTv.setTextColor(i == item.messageLines.size() - 1
+                        ? onSurfaceTextColor() : onCardSecondary());
                 lineTv.setTextSize(12.8f);
                 lineTv.setMaxLines(2);
                 lineTv.setEllipsize(TextUtils.TruncateAt.END);
@@ -2706,7 +2938,7 @@ public final class QuickShadeHelper {
                     replyBtn.addView(rIco, riLp);
                     TextView rTxt = new TextView(activity);
                     rTxt.setText(act.title);
-                    rTxt.setTextColor(GlassTheme.ACCENT_BLUE);
+                    rTxt.setTextColor(GlassTheme.ACCENT_BLUE_ON_SOFT);
                     rTxt.setTextSize(12f);
                     rTxt.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
                     replyBtn.addView(rTxt);
@@ -3288,7 +3520,7 @@ public final class QuickShadeHelper {
 
         TextView btn = new TextView(activity);
         btn.setText("Разрешить доступ");
-        btn.setTextColor(onSurfaceTextColor());
+        btn.setTextColor(onAccentForeground());
         btn.setTextSize(13.5f);
         btn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         btn.setGravity(Gravity.CENTER);
@@ -3346,55 +3578,23 @@ public final class QuickShadeHelper {
         wrap.addView(tabs);
 
         View pill = new View(activity);
-        pill.setBackground(GlassTheme.makeRoundedRect(0x66FFFFFF, dp(3)));
+        pill.setBackground(GlassTheme.makeRoundedRect(
+                GlassTheme.LIGHT_SURFACES ? 0x99000000 : 0x66FFFFFF, dp(3)));
         LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(dp(44), dp(5));
         pLp.topMargin = dp(10);
         pill.setLayoutParams(pLp);
         pill.setOnClickListener(v -> dismissAnimated());
         wrap.addView(pill);
 
-        // Плавное интерактивное закрытие шторки свайпом вверх за пальцем (drag-to-dismiss)
-        final float[] bDownY = {0f};
-        final boolean[] draggingShade = {false};
-        wrap.setOnTouchListener((v, ev) -> {
-            int act = ev.getActionMasked();
-            if (act == MotionEvent.ACTION_DOWN) {
-                bDownY[0] = ev.getRawY();
-                draggingShade[0] = false;
-                return false;
-            } else if (act == MotionEvent.ACTION_MOVE) {
-                float dy = ev.getRawY() - bDownY[0];
-                if (!draggingShade[0] && dy < -dp(12)) {
-                    draggingShade[0] = true;
-                }
-                if (draggingShade[0] && shadeRoot != null) {
-                    float ty = Math.min(0f, dy);
-                    shadeRoot.setTranslationY(ty);
-                    shadeRoot.setAlpha(Math.max(0.35f, 1f - Math.abs(ty) / dp(360)));
-                    return true;
-                }
-            } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
-                if (draggingShade[0] && shadeRoot != null) {
-                    draggingShade[0] = false;
-                    if (shadeRoot.getTranslationY() < -dp(72)) {
-                        performHaptic(v);
-                        dismissAnimated();
-                    } else {
-                        shadeRoot.animate().translationY(0f).alpha(1f).setDuration(140L).withLayer().start();
-                    }
-                    return true;
-                }
-            }
-            return false;
-        });
-
+        // Свайп закрытия обрабатывается единым жестовым контейнером шторки:
+        // он работает и поверх плиток/уведомлений, а не только по этому маркеру.
         return wrap;
     }
 
     private TextView makeSwitchTab(String text, boolean active) {
         TextView tv = new TextView(activity);
         tv.setText(text);
-        tv.setTextColor(onTileColor(active));
+        tv.setTextColor(active ? onSurfaceColor() : onTileColor(false));
         tv.setTextSize(12.5f);
         tv.setTypeface(Typeface.create(active ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
         tv.setPadding(dp(16), dp(7), dp(16), dp(7));
@@ -3607,6 +3807,7 @@ public final class QuickShadeHelper {
 
         scroll.addView(body);
         activeNotifScroll = scroll;
+        activeShadeScroll = scroll;
         if (savedNotifScrollY > 0) {
             final int targetY = savedNotifScrollY;
             scroll.post(() -> scroll.scrollTo(0, targetY));
@@ -3622,21 +3823,12 @@ public final class QuickShadeHelper {
         FrameLayout closeZone = new FrameLayout(activity);
         closeZone.setPadding(0, dp(10), 0, dp(4));
         View closePill = new View(activity);
-        closePill.setBackground(GlassTheme.makeRoundedRect(0x66FFFFFF, dp(3)));
+        closePill.setBackground(GlassTheme.makeRoundedRect(
+                GlassTheme.LIGHT_SURFACES ? 0x99000000 : 0x66FFFFFF, dp(3)));
         FrameLayout.LayoutParams cpLp = new FrameLayout.LayoutParams(dp(44), dp(5));
         cpLp.gravity = Gravity.CENTER;
         closeZone.addView(closePill, cpLp);
-        closeZone.setOnClickListener(v -> dismiss());
-        final float[] cDownY = {0f};
-        closeZone.setOnTouchListener((v, ev) -> {
-            if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) cDownY[0] = ev.getRawY();
-            else if (ev.getActionMasked() == MotionEvent.ACTION_MOVE && (cDownY[0] - ev.getRawY() > dp(32))) {
-                performHaptic(v);
-                dismiss();
-                return true;
-            }
-            return false;
-        });
+        closeZone.setOnClickListener(v -> dismissAnimated());
         root.addView(closeZone, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
@@ -3645,9 +3837,12 @@ public final class QuickShadeHelper {
         TileSpec spec = ALL_TILES.get(tileId);
         if (spec == null) return new View(activity);
         boolean active = isTileActive(tileId);
-        int color = active
-                ? ("mobile".equals(tileId) ? GlassTheme.TILE_ACTIVE_GREEN : GlassTheme.TILE_ACTIVE_BLUE)
-                : GlassTheme.SHADE_TILE_OFF;
+        boolean stateKnown = isTileStateKnown(tileId);
+        int activeColor = "mobile".equals(tileId)
+                ? GlassTheme.TILE_ACTIVE_GREEN : GlassTheme.TILE_ACTIVE_BLUE;
+        int color = tileBackgroundForState(
+                stateKnown, active, activeColor, GlassTheme.SHADE_TILE_OFF);
+        int tileForeground = tileForegroundForState(stateKnown, active);
 
         LinearLayout wrap = new LinearLayout(activity);
         wrap.setOrientation(LinearLayout.VERTICAL);
@@ -3658,7 +3853,7 @@ public final class QuickShadeHelper {
         circle.setLayoutParams(new LinearLayout.LayoutParams(dp(48), dp(48)));
         circle.setBackground(GlassTheme.makeCircle(color));
 
-        ImageView iv = VectorGlyphs.makeIconView(activity, resolveTileGlyph(tileId, spec), 21, onSurfaceColor());
+        ImageView iv = VectorGlyphs.makeIconView(activity, resolveTileGlyph(tileId, spec), 21, tileForeground);
         FrameLayout.LayoutParams iLp = new FrameLayout.LayoutParams(dp(21), dp(21));
         iLp.gravity = Gravity.CENTER;
         circle.addView(iv, iLp);
@@ -3747,7 +3942,7 @@ public final class QuickShadeHelper {
         CharSequence hint = (act.remoteInput != null && act.remoteInput.getLabel() != null)
                 ? act.remoteInput.getLabel() : "Введите ответ...";
         input.setHint(hint);
-        input.setHintTextColor(0x88FFFFFF);
+        input.setHintTextColor(GlassTheme.TEXT_MUTED);
         input.setTextColor(onSurfaceTextColor());
         input.setTextSize(13.5f);
         input.setSingleLine(true);
@@ -3786,7 +3981,7 @@ public final class QuickShadeHelper {
 
         FrameLayout sendBtn = new FrameLayout(activity);
         sendBtn.setBackground(GlassTheme.makeCircle(GlassTheme.TILE_ACTIVE_BLUE));
-        ImageView sIco = VectorGlyphs.makeIconView(activity, "send", 16, onSurfaceColor());
+        ImageView sIco = VectorGlyphs.makeIconView(activity, "send", 16, onTileColor(true));
         FrameLayout.LayoutParams sLp = new FrameLayout.LayoutParams(dp(16), dp(16));
         sLp.gravity = Gravity.CENTER;
         sendBtn.addView(sIco, sLp);
@@ -3842,7 +4037,7 @@ public final class QuickShadeHelper {
             boolean autoBright = isAutoBrightnessOn();
             TextView autoBtn = new TextView(activity);
             autoBtn.setText("A");
-            autoBtn.setTextColor(onSurfaceTextColor());
+            autoBtn.setTextColor(autoBright ? onAccentForeground() : onSurfaceTextColor());
             autoBtn.setTextSize(13f);
             autoBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             autoBtn.setGravity(Gravity.CENTER);
@@ -4075,7 +4270,7 @@ public final class QuickShadeHelper {
 
         TextView doneBtn = new TextView(activity);
         doneBtn.setText("Готово");
-        doneBtn.setTextColor(onSurfaceTextColor());
+        doneBtn.setTextColor(onAccentForeground());
         doneBtn.setTextSize(14.5f);
         doneBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         doneBtn.setGravity(Gravity.CENTER);
@@ -4154,11 +4349,12 @@ public final class QuickShadeHelper {
                     sLp.rightMargin = dp(4);
                     squircle.setLayoutParams(sLp);
                     GradientDrawable sqBg = GlassTheme.makeRoundedRect(
-                            isSel ? 0xFF233856 : GlassTheme.TILE_INACTIVE, dp(16));
+                            isSel ? GlassTheme.TILE_ACTIVE_BLUE : GlassTheme.TILE_INACTIVE, dp(16));
                     if (isSel) sqBg.setStroke(dp(2), GlassTheme.ACCENT_BLUE);
                     squircle.setBackground(sqBg);
 
-                    ImageView ic = VectorGlyphs.makeIconView(activity, spec.glyph, 22, onSurfaceColor());
+                    ImageView ic = VectorGlyphs.makeIconView(activity, spec.glyph, 22,
+                            isSel ? onTileColor(true) : onSurfaceColor());
                     FrameLayout.LayoutParams iLp = new FrameLayout.LayoutParams(dp(22), dp(22));
                     iLp.gravity = Gravity.CENTER;
                     squircle.addView(ic, iLp);
@@ -4170,7 +4366,7 @@ public final class QuickShadeHelper {
 
                     TextView badge = new TextView(activity);
                     badge.setText(isRemoveMode ? "−" : "+");
-                    badge.setTextColor(onSurfaceTextColor());
+                    badge.setTextColor(onAccentForeground());
                     badge.setTextSize(13f);
                     badge.setTypeface(Typeface.DEFAULT_BOLD);
                     badge.setGravity(Gravity.CENTER);
@@ -4339,14 +4535,90 @@ public final class QuickShadeHelper {
         return out;
     }
 
+    /**
+     * Известно ли состояние плитки. Для Wi-Fi и мобильной сети отмечаем только
+     * обнаруженный транспорт; отсутствие маршрута не доказывает, что переключатель
+     * выключен. Имя интерфейса точки доступа — лишь эвристика, поэтому не считаем
+     * её доказательством состояния. Без доступа к политике уведомлений не выдаём
+     * DND за выключенный. Android 12+ требует BLUETOOTH_CONNECT даже для чтения
+     * BluetoothAdapter.isEnabled().
+     */
+    private boolean isTileStateKnown(String id) {
+        // Для подключения мы знаем только положительный факт (активный транспорт).
+        // Если его нет, это не доказывает, что радиомодуль выключен.
+        if ("wifi".equals(id) || "mobile".equals(id)) {
+            return isTileActive(id);
+        }
+        if ("hotspot".equals(id)) return false;
+        if ("dnd".equals(id)) {
+            try {
+                if (cachedNotificationManager == null) {
+                    cachedNotificationManager = (NotificationManager) activity.getSystemService(
+                            Context.NOTIFICATION_SERVICE);
+                }
+                return cachedNotificationManager != null
+                        && cachedNotificationManager.isNotificationPolicyAccessGranted();
+            } catch (RuntimeException ignored) {
+                return false;
+            }
+        }
+        // Одноразовые действия не имеют состояния «вкл/выкл» в этой панели;
+        // для системной записи экрана мы также не читаем привилегированное состояние.
+        switch (id) {
+            case "netboost":
+            case "record":
+            case "qr":
+            case "dns":
+            case "screenshot":
+            case "lock":
+            case "active_bg":
+            case "volume":
+            case "settings":
+                return false;
+            default:
+                break;
+        }
+        if ("bluetooth".equals(id)
+                && !hasSystemFeatureSafe(PackageManager.FEATURE_BLUETOOTH)) {
+            return false;
+        }
+        if (!"bluetooth".equals(id) || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return true;
+        }
+        try {
+            return activity.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT)
+                    == PackageManager.PERMISSION_GRANTED;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private Boolean readBluetoothEnabledState() {
+        if (!isTileStateKnown("bluetooth")) return null;
+        try {
+            if (cachedBluetoothManager == null) {
+                cachedBluetoothManager = (BluetoothManager) activity.getSystemService(Context.BLUETOOTH_SERVICE);
+            }
+            BluetoothAdapter adapter = cachedBluetoothManager != null
+                    ? cachedBluetoothManager.getAdapter() : null;
+            return adapter != null ? adapter.isEnabled() : null;
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
     private boolean isTileActive(String id) {
         try {
             switch (id) {
                 case "wifi": {
+                    // Это транспорт текущей сети, а не состояние радиопереключателя.
+                    // При VPN или недоступных метриках отсутствие Wi‑Fi-транспорта
+                    // не доказывает, что Wi-Fi выключен.
                     NetworkCapabilities caps = getNetworkCapabilitiesForFrame();
                     return caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
                 }
                 case "mobile": {
+                    // Аналогично: отмечаем мобильный транспорт текущей сети.
                     NetworkCapabilities caps = getNetworkCapabilitiesForFrame();
                     return caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR);
                 }
@@ -4354,13 +4626,8 @@ public final class QuickShadeHelper {
                     return torchOn;
                 case "hotspot":
                     return isHotspotInterfaceActive();
-                case "bluetooth": {
-                    if (cachedBluetoothManager == null) {
-                        cachedBluetoothManager = (BluetoothManager) activity.getSystemService(Context.BLUETOOTH_SERVICE);
-                    }
-                    BluetoothAdapter ba = (cachedBluetoothManager != null) ? cachedBluetoothManager.getAdapter() : null;
-                    return ba != null && ba.isEnabled();
-                }
+                case "bluetooth":
+                    return Boolean.TRUE.equals(readBluetoothEnabledState());
                 case "sound": {
                     if (cachedAudioManager == null) {
                         cachedAudioManager = (AudioManager) activity.getSystemService(Context.AUDIO_SERVICE);
@@ -4381,7 +4648,9 @@ public final class QuickShadeHelper {
                 case "autonet":
                     return host.getPrefs().isAutoNetworkEnabled();
                 case "netboost":
-                    return host.getPrefs().isAutoNetworkEnabled();
+                    // Разовое действие, а не переключатель; не наследуем вид
+                    // «включено» от посторонней настройки Авто-сеть.
+                    return false;
                 case "rotate":
                     return Settings.System.getInt(activity.getContentResolver(), Settings.System.ACCELEROMETER_ROTATION, 0) == 1;
                 case "battery": {
@@ -4578,12 +4847,12 @@ public final class QuickShadeHelper {
                 showHotspotPopupCard();
                 break;
             case "airplane":
-                dismiss();
-                openSystemAction(Settings.ACTION_AIRPLANE_MODE_SETTINGS, Settings.ACTION_WIRELESS_SETTINGS);
+                openNativeQuickSettingsOrSettings(
+                        Settings.ACTION_AIRPLANE_MODE_SETTINGS, Settings.ACTION_WIRELESS_SETTINGS);
                 break;
             case "gps":
-                dismiss();
-                openSystemAction(Settings.ACTION_LOCATION_SOURCE_SETTINGS, Settings.ACTION_SETTINGS);
+                openNativeQuickSettingsOrSettings(
+                        Settings.ACTION_LOCATION_SOURCE_SETTINGS, Settings.ACTION_SETTINGS);
                 break;
             case "autonet": {
                 Prefs p = host.getPrefs();
@@ -4607,9 +4876,7 @@ public final class QuickShadeHelper {
                 rebuildShadeContent();
                 break;
             case "record":
-                dismiss();
-                openSystemAction(Settings.ACTION_DISPLAY_SETTINGS, Settings.ACTION_SETTINGS);
-                host.showToast("Запись экрана запускается из системной панели Android");
+                openNativeQuickSettingsOrSettings(Settings.ACTION_SETTINGS, Settings.ACTION_SETTINGS);
                 break;
             case "qr":
                 dismiss();
@@ -4622,8 +4889,8 @@ public final class QuickShadeHelper {
                 }
                 break;
             case "battery":
-                dismiss();
-                openSystemAction(Settings.ACTION_BATTERY_SAVER_SETTINGS, Settings.ACTION_SETTINGS);
+                openNativeQuickSettingsOrSettings(
+                        Settings.ACTION_BATTERY_SAVER_SETTINGS, Settings.ACTION_SETTINGS);
                 break;
             case "dns":
                 dismiss();
@@ -4673,8 +4940,8 @@ public final class QuickShadeHelper {
     }
 
     /**
-     * Долгое нажатие на плитку Центра управления -> мгновенный переход в её системные настройки
-     * (как в нативных оболочках Android 14/15).
+     * Долгое нажатие открывает связанный системный экран, когда он есть;
+     * для одноразовых действий без экрана настроек остаётся редактор плиток.
      */
     private void handleTileLongClick(String id) {
         if (id == null) return;
@@ -4686,6 +4953,10 @@ public final class QuickShadeHelper {
             case "mobile":
                 dismiss();
                 openSystemAction(Settings.ACTION_DATA_ROAMING_SETTINGS, Settings.ACTION_WIRELESS_SETTINGS);
+                break;
+            case "airplane":
+                dismiss();
+                openSystemAction(Settings.ACTION_AIRPLANE_MODE_SETTINGS, Settings.ACTION_WIRELESS_SETTINGS);
                 break;
             case "torch":
                 showTorchPopupCard();
@@ -4740,6 +5011,14 @@ public final class QuickShadeHelper {
                 dismiss();
                 host.openPrivateDnsModal();
                 break;
+            case "lock":
+                dismiss();
+                AccessibilitySetup.open(activity, null);
+                break;
+            case "settings":
+                dismiss();
+                openSystemAction(Settings.ACTION_SETTINGS, Settings.ACTION_SETTINGS);
+                break;
             case "active_bg":
                 dismiss();
                 host.openActiveApps();
@@ -4777,10 +5056,11 @@ public final class QuickShadeHelper {
                 else if (cur < 90000) next = 120000;  // 1м -> 2м
                 else if (cur < 210000) next = 300000; // 2м -> 5м
                 else next = 30000;                    // 5м -> 30с
-                Settings.System.putInt(activity.getContentResolver(),
-                        Settings.System.SCREEN_OFF_TIMEOUT, next);
-                host.showToast("Автоотключение экрана: " + formatScreenTimeoutShort(next).replace("Сон ", ""));
-                return;
+                if (Settings.System.putInt(activity.getContentResolver(),
+                        Settings.System.SCREEN_OFF_TIMEOUT, next)) {
+                    host.showToast("Автоотключение экрана: " + formatScreenTimeoutShort(next).replace("Сон ", ""));
+                    return;
+                }
             }
         } catch (Throwable ignored) {}
         dismiss();
@@ -4932,7 +5212,13 @@ public final class QuickShadeHelper {
             if (cur == AudioManager.RINGER_MODE_NORMAL) {
                 if (hasVib) next = AudioManager.RINGER_MODE_VIBRATE;
                 else if (hasDndPerm) next = AudioManager.RINGER_MODE_SILENT;
-                else next = AudioManager.RINGER_MODE_NORMAL;
+                else {
+                    // Без вибромотора и доступа DND следующий режим нельзя
+                    // переключить из обычного APK — отдаём действие SystemUI.
+                    openNativeQuickSettingsOrSettings(
+                            Settings.ACTION_SOUND_SETTINGS, Settings.ACTION_SETTINGS);
+                    return;
+                }
             } else if (cur == AudioManager.RINGER_MODE_VIBRATE && hasDndPerm) {
                 next = AudioManager.RINGER_MODE_SILENT;
             } else {
@@ -4952,9 +5238,11 @@ public final class QuickShadeHelper {
             NotificationManager nm = (NotificationManager) activity.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm == null) return;
             if (!nm.isNotificationPolicyAccessGranted()) {
-                dismiss();
-                openSystemAction(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS, Settings.ACTION_SOUND_SETTINGS);
-                host.showToast("Разрешите Doxaiz доступ к режиму «Не беспокоить»");
+                // Сначала даём управлять DND штатной системной плиткой; настройки
+                // разрешения — только fallback, если системную панель открыть нельзя.
+                openNativeQuickSettingsOrSettings(
+                        Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS,
+                        Settings.ACTION_SOUND_SETTINGS);
                 return;
             }
             boolean currentlyDnd = nm.getCurrentInterruptionFilter() != NotificationManager.INTERRUPTION_FILTER_ALL;
@@ -4972,13 +5260,18 @@ public final class QuickShadeHelper {
         try {
             if (Settings.System.canWrite(activity)) {
                 int cur = Settings.System.getInt(activity.getContentResolver(), Settings.System.ACCELEROMETER_ROTATION, 0);
-                Settings.System.putInt(activity.getContentResolver(), Settings.System.ACCELEROMETER_ROTATION, cur == 1 ? 0 : 1);
-                host.showToast(cur == 1 ? "Автоповорот выкл." : "Автоповорот вкл.");
-                return;
+                boolean next = cur != 1;
+                if (Settings.System.putInt(activity.getContentResolver(),
+                        Settings.System.ACCELEROMETER_ROTATION, next ? 1 : 0)) {
+                    host.showToast(next ? "Автоповорот вкл." : "Автоповорот выкл.");
+                    return;
+                }
             }
         } catch (Throwable ignored) {}
         dismiss();
-        openWriteSettingsPermission("Разрешите изменение системных настроек для автоповорота");
+        if (!DoxaizLockService.expandQuickSettings()) {
+            openWriteSettingsPermission("Включите службу Doxaiz или разрешите изменение системных настроек для автоповорота");
+        }
     }
 
     private boolean isAutoBrightnessOn() {
@@ -5031,14 +5324,15 @@ public final class QuickShadeHelper {
         try {
             if (Settings.System.canWrite(activity)) {
                 boolean next = !isAutoBrightnessOn();
-                Settings.System.putInt(activity.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS_MODE,
-                        next ? Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC : Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
-                brightnessManualApplied = !next;
-                lastWrittenBrightnessVal = -1;
-                if (next) clearWindowBrightnessOverride();
-                host.showToast(next ? "Автояркость включена" : "Автояркость выключена");
-                refreshIfShowing();
-                return;
+                if (Settings.System.putInt(activity.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS_MODE,
+                        next ? Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC : Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)) {
+                    brightnessManualApplied = !next;
+                    lastWrittenBrightnessVal = -1;
+                    if (next) clearWindowBrightnessOverride();
+                    host.showToast(next ? "Автояркость включена" : "Автояркость выключена");
+                    refreshIfShowing();
+                    return;
+                }
             }
         } catch (Throwable ignored) {}
         dismiss();
@@ -5060,6 +5354,11 @@ public final class QuickShadeHelper {
         return max;
     }
 
+    // Тот же случай, что и в readSystemBarDimen: «config_screenBrightnessSettingMaximum»
+    // — целочисленный ресурс платформы (пакет "android"), в нашем R его нет,
+    // поэтому замены на R.foo.bar не существует. Обёрнуто в try/catch, при
+    // неудаче максимум остаётся 255. См. AUDIT §72.
+    @android.annotation.SuppressLint("DiscouragedApi")
     private int readMaxSystemBrightness(int currentRaw) {
         if (cachedMaxBrightness < 255) {
             int cfg = 255;
@@ -5382,23 +5681,35 @@ public final class QuickShadeHelper {
     }
 
     private View buildPopupGreenToggle(boolean checked, View.OnClickListener onClick) {
+        return buildPopupGreenToggle(Boolean.valueOf(checked), onClick);
+    }
+
+    private View buildPopupGreenToggle(Boolean checked, View.OnClickListener onClick) {
         FrameLayout track = new FrameLayout(activity);
-        track.setBackground(GlassTheme.makeRoundedRect(
-                checked ? GlassTheme.ACCENT_GREEN : GlassTheme.SWITCH_OFF, dp(14)));
+        int trackColor = checked == null ? GlassTheme.SHADE_FIELD
+                : (checked ? GlassTheme.ACCENT_GREEN : GlassTheme.SWITCH_OFF);
+        track.setBackground(GlassTheme.makeRoundedRect(trackColor, dp(14)));
         track.setPadding(dp(3), dp(3), dp(3), dp(3));
         LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(dp(46), dp(26));
         track.setLayoutParams(tLp);
 
         View thumb = new View(activity);
-        thumb.setBackground(GlassTheme.makeCircle(GlassTheme.SLIDER_FILL));
+        thumb.setBackground(GlassTheme.makeCircle(
+                checked == null ? GlassTheme.SLIDER_FILL
+                        : (checked ? onAccentForeground() : GlassTheme.SWITCH_THUMB)));
         FrameLayout.LayoutParams thLp = new FrameLayout.LayoutParams(dp(20), dp(20));
-        thLp.gravity = (checked ? Gravity.END : Gravity.START) | Gravity.CENTER_VERTICAL;
+        thLp.gravity = checked == null ? Gravity.CENTER
+                : ((checked ? Gravity.END : Gravity.START) | Gravity.CENTER_VERTICAL);
         track.addView(thumb, thLp);
         track.setOnClickListener(onClick);
         return track;
     }
 
     private LinearLayout buildPopupHeaderRow(String title, boolean checked, View.OnClickListener onToggle) {
+        return buildPopupHeaderRow(title, Boolean.valueOf(checked), onToggle);
+    }
+
+    private LinearLayout buildPopupHeaderRow(String title, Boolean checked, View.OnClickListener onToggle) {
         LinearLayout head = new LinearLayout(activity);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
@@ -5439,13 +5750,19 @@ public final class QuickShadeHelper {
      */
     private void showBluetoothPopupCard() {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
-        boolean btOn = isTileActive("bluetooth");
+        Boolean btOn = readBluetoothEnabledState();
         List<String> activeAudio = readConnectedBluetoothAudioNames();
 
         LinearLayout card = new LinearLayout(activity);
         card.setOrientation(LinearLayout.VERTICAL);
 
         final Dialog[] dlgRef = new Dialog[1];
+        View.OnClickListener openBtQuickSettings = v -> {
+            performHaptic(v);
+            if (dlgRef[0] != null) dlgRef[0].dismiss();
+            openNativeQuickSettingsOrSettings(
+                    Settings.ACTION_BLUETOOTH_SETTINGS, Settings.ACTION_SETTINGS);
+        };
         View.OnClickListener openBtSettings = v -> {
             performHaptic(v);
             if (dlgRef[0] != null) dlgRef[0].dismiss();
@@ -5453,7 +5770,7 @@ public final class QuickShadeHelper {
             openSystemAction(Settings.ACTION_BLUETOOTH_SETTINGS, Settings.ACTION_SETTINGS);
         };
 
-        card.addView(buildPopupHeaderRow("Bluetooth", btOn, openBtSettings));
+        card.addView(buildPopupHeaderRow("Bluetooth", btOn, openBtQuickSettings));
 
         if (!activeAudio.isEmpty()) {
             for (String devName : activeAudio) {
@@ -5495,7 +5812,7 @@ public final class QuickShadeHelper {
         }
 
         View div = new View(activity);
-        div.setBackgroundColor(0x1FFFFFFF);
+        div.setBackgroundColor(GlassTheme.DIVIDER);
         LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
         dLp.topMargin = dp(6);
         dLp.bottomMargin = dp(10);
@@ -5522,13 +5839,15 @@ public final class QuickShadeHelper {
         boolean hasBtHw = hasSystemFeatureSafe(PackageManager.FEATURE_BLUETOOTH);
         hintTv.setText(!hasBtHw
                 ? "Модуль Bluetooth отсутствует на этом устройстве"
-                : (btOn
-                        ? "Нажмите «Больше настроек» для поиска и подключения новых устройств"
-                        : "Bluetooth выключен — откройте системные настройки, чтобы включить"));
+                : (btOn == null
+                        ? "Состояние Bluetooth недоступно для чтения; откройте системную панель"
+                        : (btOn
+                                ? "Нажмите «Больше настроек» для поиска и подключения новых устройств"
+                                : "Bluetooth выключен — нажмите переключатель, чтобы открыть панель Android")));
         hintTv.setTextColor(GlassTheme.TEXT_SECONDARY);
         hintTv.setTextSize(13f);
         hintRow.addView(hintTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        hintRow.setOnClickListener(openBtSettings);
+        hintRow.setOnClickListener(openBtQuickSettings);
         card.addView(hintRow);
 
         card.addView(buildPopupMoreSettingsBtn(openBtSettings));
@@ -5562,13 +5881,13 @@ public final class QuickShadeHelper {
     }
 
     /**
-     * Doxaiz 4.7: Компактная всплывающая карточка Wi-Fi поверх шторки (1-в-1 со скриншотами:
-     * состояние активной сети «Доступная сеть» + пустое состояние «Не удалось найти доступные сети Wi-Fi»).
+     * Doxaiz 4.7: Компактная всплывающая карточка Wi-Fi поверх шторки.
+     * Показывает обнаруженное подключение; при неопределённом маршруте отправляет к системной панели, где доступны сети.
      */
     private void showWifiPopupCard() {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
-        boolean wifiOn = isTileActive("wifi");
-        String speedInfo = wifiOn ? readWifiSubtext() : "";
+        boolean wifiConnected = isTileActive("wifi");
+        String speedInfo = wifiConnected ? readWifiSubtext() : "";
         String dnsInfo = readPrivateDnsSummaryFast();
         Prefs p = host.getPrefs();
 
@@ -5587,13 +5906,14 @@ public final class QuickShadeHelper {
             }
         };
 
-        card.addView(buildPopupHeaderRow("Wi-Fi", wifiOn, openWifiPanel));
+        card.addView(buildPopupHeaderRow("Wi-Fi",
+                wifiConnected ? Boolean.TRUE : null, openWifiPanel));
 
-        if (!wifiOn) {
+        if (!wifiConnected) {
             FrameLayout emptyBox = new FrameLayout(activity);
             emptyBox.setMinimumHeight(dp(186));
             TextView emptyTv = new TextView(activity);
-            emptyTv.setText("Не удалось найти доступные сети Wi-Fi");
+            emptyTv.setText("Состояние Wi‑Fi-подключения не подтверждено. Проверьте системную панель.");
             emptyTv.setTextColor(GlassTheme.TEXT_MUTED);
             emptyTv.setTextSize(14.5f);
             emptyTv.setGravity(Gravity.CENTER);
@@ -5918,7 +6238,8 @@ public final class QuickShadeHelper {
     }
 
     /**
-     * Doxaiz 4.8: Всплывающая карточка «Точка доступа» (адаптируется под наличие Wi-Fi и реальный статус AP).
+     * Всплывающая карточка точки доступа. Активность определяется эвристикой
+     * имени интерфейса; если она не подтверждает AP, карточка не говорит, что он выключен.
      */
     private void showHotspotPopupCard() {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
@@ -5929,6 +6250,12 @@ public final class QuickShadeHelper {
         card.setOrientation(LinearLayout.VERTICAL);
 
         final Dialog[] dlgRef = new Dialog[1];
+        View.OnClickListener openHotspotQuickSettings = v -> {
+            performHaptic(v);
+            if (dlgRef[0] != null) dlgRef[0].dismiss();
+            openNativeQuickSettingsOrSettings(
+                    "android.settings.TETHER_SETTINGS", Settings.ACTION_WIRELESS_SETTINGS);
+        };
         View.OnClickListener openHotspotSettings = v -> {
             performHaptic(v);
             if (dlgRef[0] != null) dlgRef[0].dismiss();
@@ -5936,7 +6263,8 @@ public final class QuickShadeHelper {
             openSystemAction("android.settings.TETHER_SETTINGS", Settings.ACTION_WIRELESS_SETTINGS);
         };
 
-        card.addView(buildPopupHeaderRow("Точка доступа", apActive, openHotspotSettings));
+        card.addView(buildPopupHeaderRow("Точка доступа",
+                apActive ? Boolean.TRUE : null, openHotspotQuickSettings));
 
         if (!hasWifiHw) {
             TextView noWifi = new TextView(activity);
@@ -5947,8 +6275,9 @@ public final class QuickShadeHelper {
             card.addView(noWifi);
         } else {
             card.addView(buildHotspotFieldRow(
-                    apActive ? "Активна • Раздача Wi-Fi" : "Точка доступа Wi-Fi",
-                    "Имя",
+                    apActive ? "Активна • Раздача Wi-Fi"
+                            : "Статус не подтверждён; проверьте в системной панели",
+                    "Состояние",
                     openHotspotSettings
             ));
             card.addView(buildHotspotFieldRow(
@@ -6040,7 +6369,7 @@ public final class QuickShadeHelper {
 
         String slot1Name = !primaryOp.isEmpty() ? primaryOp : "SIM 1";
         slots.add(new SimSlotInfo(1, slot1Name,
-                mobOn ? "Активно • Мобильный интернет" : "Данные отключены", mobOn));
+                mobOn ? "Активно • Мобильный интернет" : "Мобильное подключение не подтверждено", mobOn));
         if (slotCount >= 2) {
             slots.add(new SimSlotInfo(2, "SIM 2",
                     "Выбор SIM доступен в системной панели", false));
@@ -6066,9 +6395,9 @@ public final class QuickShadeHelper {
             if (dlgRef[0] != null) dlgRef[0].dismiss();
             dismiss();
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                openSystemAction(Settings.Panel.ACTION_INTERNET_CONNECTIVITY, Settings.ACTION_DATA_ROAMING_SETTINGS);
+                openSystemAction(Settings.Panel.ACTION_INTERNET_CONNECTIVITY, Settings.ACTION_WIRELESS_SETTINGS);
             } else {
-                openSystemAction(Settings.ACTION_DATA_ROAMING_SETTINGS, Settings.ACTION_WIRELESS_SETTINGS);
+                openSystemAction(Settings.ACTION_WIRELESS_SETTINGS, Settings.ACTION_SETTINGS);
             }
         };
         View.OnClickListener openMobileSettings = v -> {
@@ -6078,7 +6407,8 @@ public final class QuickShadeHelper {
             openSystemAction(Settings.ACTION_DATA_ROAMING_SETTINGS, Settings.ACTION_WIRELESS_SETTINGS);
         };
 
-        card.addView(buildPopupHeaderRow("Мобильные данные", mobOn, openInternetPanel));
+        card.addView(buildPopupHeaderRow("Мобильные данные",
+                mobOn ? Boolean.TRUE : null, openInternetPanel));
 
         if (!hasTel || slots.isEmpty()) {
             TextView noModem = new TextView(activity);
@@ -6200,7 +6530,8 @@ public final class QuickShadeHelper {
                 status.setTextColor(GlassTheme.ACCENT_AMBER);
                 status.setTextSize(12.5f);
                 status.setPadding(dp(10), dp(8), dp(10), dp(8));
-                status.setBackground(GlassTheme.makeRoundedRect(0x26FBBF24, dp(12)));
+                status.setBackground(GlassTheme.makeRoundedRect(
+                        (GlassTheme.ACCENT_AMBER & 0x00FFFFFF) | 0x26000000, dp(12)));
                 LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 stLp.bottomMargin = dp(10);
@@ -6423,6 +6754,13 @@ public final class QuickShadeHelper {
         if (v != null && host.getPrefs().isHapticFeedbackEnabled()) {
             v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
         }
+    }
+
+    private void openNativeQuickSettingsOrSettings(String primary, String fallback) {
+        dismiss();
+        if (DoxaizLockService.expandQuickSettings()) return;
+        host.showToast("Нет доступа к системной шторке Android — откроются настройки");
+        openSystemAction(primary, fallback);
     }
 
     private void openSystemAction(String primary, String fallback) {

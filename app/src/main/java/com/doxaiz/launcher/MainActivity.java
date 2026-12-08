@@ -277,6 +277,7 @@ public class MainActivity extends Activity implements AppRepository.Listener {
     private float touchDownX;
     private float touchDownY;
     private boolean verticalSwipeTriggered;
+    private boolean homeSwipeStartedInReservedTopZone;
     private int touchSlop;
 
     // Плавное интерактивное стягивание списка всех приложений вниз (Doxaiz 4.0)
@@ -341,6 +342,15 @@ public class MainActivity extends Activity implements AppRepository.Listener {
      * обычная: фильтры (ACTION_BATTERY_CHANGED, RINGER_MODE_CHANGED, USER_PRESENT)
      * отправляет только система, так что неявный экспорт не создаёт угрозы.
      */
+    // Lint требует флаг у двухаргументного вызова, но не может его проверить:
+    // IntentFilter собирается в рантайме. Требование Android 14 здесь не
+    // возникает — оба приёмника слушают только защищённые широковещательные
+    // действия (ACTION_BATTERY_CHANGED, RINGER_MODE_CHANGED,
+    // ACTION_USER_PRESENT), а система бросает SecurityException лишь когда в фильтре есть
+    // незащищённое действие. Проверено по манифесту AOSP
+    // (core/res/AndroidManifest.xml, 682 элемента <protected-broadcast>):
+    // все три действия там объявлены. См. AUDIT §72.
+    @android.annotation.SuppressLint("UnspecifiedRegisterReceiverFlag")
     private void registerSystemReceiver(BroadcastReceiver receiver, IntentFilter filter) {
         // RECEIVER_NOT_EXPORTED появился только в API 33. Раньше на ветке «26–32»
         // стоял Context.RECEIVER_EXPORTED, которого до 33 не существует: обращение
@@ -1206,7 +1216,7 @@ public class MainActivity extends Activity implements AppRepository.Listener {
         multiSelectBar.setGravity(Gravity.CENTER_VERTICAL);
         multiSelectBar.setPadding(dp(12), dp(8), dp(12), dp(8));
         multiSelectBar.setBackground(GlassTheme.makeGlassRect(
-                this, 0xF0171A22, 0x3AFFFFFF, 24f, 1f
+                this, theme.cardBgColor, theme.cardBorderColor, 24f, 1f
         ));
         LinearLayout.LayoutParams msLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
@@ -1577,7 +1587,7 @@ public class MainActivity extends Activity implements AppRepository.Listener {
         memCardLp.bottomMargin = dp(8);
         drawerMemoryCard.setLayoutParams(memCardLp);
 
-        // Левая половина: ОЗУ (RAM) — нажатие открывает «Работают в фоне»
+        // Левая половина: ОЗУ — нажатие открывает недавние и фоновые карточки.
         LinearLayout ramCol = new LinearLayout(this);
         ramCol.setOrientation(LinearLayout.VERTICAL);
         ramCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -1659,7 +1669,7 @@ public class MainActivity extends Activity implements AppRepository.Listener {
         drawerMemoryCard.addView(stCol);
         drawerContainer.addView(drawerMemoryCard);
 
-        // Плашка «Активно N приложений >» как на Infinix Hot 50 (открывает список фоновых с «Остановить»)
+        // Плашка с текущим числом фоновых приложений открывает карточки фоновой и недавней активности.
         drawerBgActivePill = new TextView(this);
         drawerBgActivePill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         drawerBgActivePill.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -1888,7 +1898,7 @@ public class MainActivity extends Activity implements AppRepository.Listener {
 
         drawerBatchDeleteBtn = new TextView(this);
         drawerBatchDeleteBtn.setText("Удалить");
-        drawerBatchDeleteBtn.setTextColor(Color.WHITE);
+        drawerBatchDeleteBtn.setTextColor(GlassTheme.accentForegroundColor());
         drawerBatchDeleteBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         drawerBatchDeleteBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         drawerBatchDeleteBtn.setBackground(GlassTheme.makeRoundedRect(GlassTheme.ACCENT_RED, dp(12)));
@@ -1963,7 +1973,7 @@ public class MainActivity extends Activity implements AppRepository.Listener {
         settingsSearchInput = new EditText(this);
         settingsSearchInput.setBackground(null);
         settingsSearchInput.setHint("Поиск по настройкам (шторка, звук, сетка...)");
-        settingsSearchInput.setHintTextColor(0xFF7D7F87);
+        settingsSearchInput.setHintTextColor(theme.textHint);
         settingsSearchInput.setTextColor(theme.textPrimary);
         settingsSearchInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         settingsSearchInput.setSingleLine(true);
@@ -2096,7 +2106,7 @@ public class MainActivity extends Activity implements AppRepository.Listener {
         boolean redmiDrawer = prefs.getDrawerStyle() == Prefs.DRAWER_STYLE_REDMI;
         drawerContainer.setBackgroundColor(theme.overlayBgColor);
         drawerSearchPill.setBackground(GlassTheme.makeRoundedRect(GlassTheme.DRAWER_SEARCH_BG, dp(16)));
-        tintIcon(drawerSearchIcon, 0xFF9EA0A8);
+        tintIcon(drawerSearchIcon, theme.textSecondary);
         drawerSearchInput.setTextColor(theme.textPrimary);
         drawerSearchInput.setHintTextColor(GlassTheme.TEXT_MUTED);
         tintIcon(drawerClearIcon, theme.textSecondary);
@@ -2193,9 +2203,9 @@ public class MainActivity extends Activity implements AppRepository.Listener {
     }
 
     /**
-     * Обновляет цвета подписей на уже построенных страницах рабочего стола:
-     * при смене темы светлый/тёмный текст должен поменяться, но пересоздавать
-     * сами плитки и заново грузить иконки незачем.
+     * Повторно применяет белый foreground только к подписям на тёмной подложке
+     * рабочего стола. Бейджи и прочие тематические тексты остаются нетронутыми;
+     * пересоздавать плитки и заново загружать иконки при смене темы не нужно.
      */
     private void refreshDesktopTextColors() {
         if (pagerView == null) return;
@@ -2211,8 +2221,10 @@ public class MainActivity extends Activity implements AppRepository.Listener {
         if (root == null) return;
         for (int i = 0; i < root.getChildCount(); i++) {
             View child = root.getChildAt(i);
-            if (child instanceof TextView) {
-                ((TextView) child).setTextColor(theme.textPrimary);
+            if (child instanceof TextView && "desktop_label".equals(child.getTag())) {
+                // Only wallpaper labels live on the calculated dark pill. Do not
+                // recolor badge counts or other themed text inside desktop tiles.
+                ((TextView) child).setTextColor(Color.WHITE);
             } else if (child instanceof ViewGroup) {
                 recolorDesktopLabels((ViewGroup) child);
             }
@@ -2431,17 +2443,57 @@ public class MainActivity extends Activity implements AppRepository.Listener {
     }
 
     private void runQuickRamBoost() {
-        // Очистка идёт в фоновом потоке: сотни killBackgroundProcesses() не должны
-        // отнимать кадр у закрытия диалога/перерисовки настроек.
-        MemoryHelper.boostRamAsync(this, visibleApps, null, res -> {
+        // Best-effort cleanup runs off the UI thread. The result describes the
+        // current available-RAM snapshot and sent requests, never a confirmed kill.
+        MemoryHelper.boostRamAsync(this, visibleApps, prefs.getLockedRecentsPackages(), res -> {
             if (isFinishing() || isDestroyed()) return;
             refreshDrawerMemory(true);
             refreshDrawerBgPill();
             if (currentScreen == SCREEN_SETTINGS) {
                 rebuildSettingsContent();
             }
-            Toast.makeText(this, res.message, Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, res.message, Toast.LENGTH_LONG).show();
         });
+    }
+
+    private void showMemoryCleanupInfo() {
+        LinearLayout box = createModalBox();
+        TextView title = new TextView(this);
+        title.setText("Доступная память и очистка");
+        title.setTextColor(theme.textPrimary);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        box.addView(title);
+
+        TextView message = new TextView(this);
+        message.setText("Показатель ОЗУ — текущий системный снимок, а не объём, освобождённый этой кнопкой. "
+                + "Очистка убирает карточки из списка Недавних, останавливает управляемое медиа "
+                + "и удаляет доступные уведомления. Android может оставить приложение работающим "
+                + "или запустить его снова.\n\n"
+                + (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+                        ? "На Android 14+ Doxaiz не может принудительно завершать процессы других приложений. "
+                                + "Для ручной остановки откройте системные настройки приложения и нажмите «Остановить», если кнопка доступна."
+                        : "На этой версии Android Doxaiz может только отправить системный запрос на завершение фонового процесса; "
+                                + "Android не подтверждает, что приложение остановлено."));
+        message.setTextColor(theme.textSecondary);
+        message.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        message.setLineSpacing(dp(2), 1.0f);
+        LinearLayout.LayoutParams messageLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        messageLp.topMargin = dp(9);
+        messageLp.bottomMargin = dp(14);
+        box.addView(message, messageLp);
+
+        LinearLayout buttons = new LinearLayout(this);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        buttons.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        addDialogButton(buttons, "Понятно", theme.textSecondary, this::dismissModal);
+        addDialogButton(buttons, "Настройки", theme.accentColor, () -> {
+            dismissModal();
+            startSafeSystemIntent(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS);
+        });
+        box.addView(buttons);
+        showModalCard(box, Gravity.CENTER, false);
     }
 
     /**
@@ -2450,7 +2502,7 @@ public class MainActivity extends Activity implements AppRepository.Listener {
      * MemoryHelper.read() — это IPC в ActivityManager + StatFs по /data и четыре вызова
      * Formatter.formatFileSize (дорогой разбор локали). Прокрутка списка и раскрытие
      * карточки вызывали его повторно без нужды, поэтому результат кэшируется на 1,5 с.
-     * Принудительное обновление (после очистки ОЗУ) — refreshDrawerMemory(true).
+     * Принудительное обновление (после запроса очистки) — refreshDrawerMemory(true).
      */
     private static final long MEMORY_SNAPSHOT_TTL_MS = 1500L;
     private MemoryHelper.Snapshot cachedMemorySnapshot;
@@ -2461,13 +2513,14 @@ public class MainActivity extends Activity implements AppRepository.Listener {
     }
 
     private void refreshDrawerMemory(boolean force) {
-        MemoryHelper.Snapshot snap = memorySnapshot(force);
-        if (snap == null) return;
         if (drawerMemoryCard == null) return;
         if (!prefs.isShowDrawerMemory()) {
             drawerMemoryCard.setVisibility(View.GONE);
+            refreshDrawerBgPill();
             return;
         }
+        MemoryHelper.Snapshot snap = memorySnapshot(force);
+        if (snap == null) return;
         drawerMemoryCard.setVisibility(View.VISIBLE);
         lastRamPct = snap.ramUsedPercent;
         lastStoragePct = snap.storageUsedPercent;
@@ -3099,7 +3152,7 @@ public class MainActivity extends Activity implements AppRepository.Listener {
 
         TextView label = null;
         if (showLabel) {
-            label = makeDesktopLabel(formatAppLabel(entry));
+            label = makeDesktopLabel(formatWallpaperAppLabel(entry));
             cell.addView(label);
         }
         // Запоминаем плитку и selection chrome для обновления без пересборки страниц (F-05).
@@ -3210,16 +3263,17 @@ public class MainActivity extends Activity implements AppRepository.Listener {
         // Если приложения больше нет в списке — подпись трогать нельзя,
         // честнее пересобрать страницу.
         if (entry == null) return false;
-        CharSequence text = formatAppLabel(entry);
+        CharSequence accessibilityText = formatAppLabel(entry);
+        CharSequence wallpaperText = formatWallpaperAppLabel(entry);
         for (AppTileRef ref : refs) {
             if (ref == null || ref.container == null) continue;
             // contentDescription клетки — это тот же текст: TalkBack и поиск по
             // интерфейсу должны видеть то же, что на экране.
-            if (!TileLabels.sameText(ref.container.getContentDescription(), text)) {
-                ref.container.setContentDescription(text);
+            if (!TileLabels.sameText(ref.container.getContentDescription(), accessibilityText)) {
+                ref.container.setContentDescription(accessibilityText);
             }
-            if (ref.label != null && !TileLabels.sameText(ref.label.getText(), text)) {
-                ref.label.setText(text);
+            if (ref.label != null && !TileLabels.sameText(ref.label.getText(), wallpaperText)) {
+                ref.label.setText(wallpaperText);
             }
         }
         // Плитка найдена: даже если текст не изменился, пересобирать страницу
@@ -3310,12 +3364,13 @@ public class MainActivity extends Activity implements AppRepository.Listener {
         checkBadge.setBackground(GlassTheme.makeGlassRect(
                 this,
                 picked ? GlassTheme.ACCENT_BLUE : theme.chipInactiveBg,
-                picked ? 0xFFFFFFFF : theme.cardBorderColor,
+                picked ? GlassTheme.accentForegroundColor() : theme.cardBorderColor,
                 11f,
                 1.2f
         ));
         if (picked) {
-            ImageView ch = VectorGlyphs.makeIconView(this, "check", 13, Color.WHITE);
+            ImageView ch = VectorGlyphs.makeIconView(this, "check", 13,
+                    GlassTheme.accentForegroundColor());
             FrameLayout.LayoutParams cLp = new FrameLayout.LayoutParams(dp(13), dp(13));
             cLp.gravity = Gravity.CENTER;
             checkBadge.addView(ch, cLp);
@@ -3461,7 +3516,7 @@ public class MainActivity extends Activity implements AppRepository.Listener {
             TextView pill = new TextView(this);
             int safeCount = Math.max(1, count);
             pill.setText(safeCount > 99 ? "99+" : String.valueOf(safeCount));
-            pill.setTextColor(Color.WHITE);
+            pill.setTextColor(GlassTheme.accentForegroundColor());
             pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
             pill.setTypeface(Typeface.DEFAULT_BOLD);
             pill.setGravity(Gravity.CENTER);
@@ -3478,7 +3533,7 @@ public class MainActivity extends Activity implements AppRepository.Listener {
         if (mode == Prefs.NOTIF_BADGE_APP_ICONS) {
             TextView bell = new TextView(this);
             bell.setText("•");
-            bell.setTextColor(Color.WHITE);
+            bell.setTextColor(GlassTheme.accentForegroundColor());
             bell.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
             bell.setGravity(Gravity.CENTER);
             bell.setBackground(GlassTheme.makeCircle(GlassTheme.ACCENT_BLUE));
@@ -3560,6 +3615,14 @@ public class MainActivity extends Activity implements AppRepository.Listener {
     }
 
     private CharSequence formatAppLabel(AppEntry entry) {
+        return formatAppLabel(entry, false);
+    }
+
+    private CharSequence formatWallpaperAppLabel(AppEntry entry) {
+        return formatAppLabel(entry, true);
+    }
+
+    private CharSequence formatAppLabel(AppEntry entry, boolean onWallpaperPill) {
         if (entry == null) return "";
         // Кэш на минуту: раньше на каждую привязку элемента (и на каждый кадр прокрутки
         // меню приложений) брался usageLock, разбирался журнал запусков и читалось время.
@@ -3567,7 +3630,11 @@ public class MainActivity extends Activity implements AppRepository.Listener {
             return entry.displayLabel;
         }
         SpannableStringBuilder sb = new SpannableStringBuilder("• ");
-        sb.setSpan(new ForegroundColorSpan(GlassTheme.ACCENT_GREEN), 0, 1,
+        // Bright marker is for the dark wallpaper pill only. Drawer/folder cards
+        // use the theme accent, whose foreground is chosen for their surfaces.
+        int markerColor = onWallpaperPill
+                ? GlassTheme.WALLPAPER_NEW_APP_MARKER : GlassTheme.ACCENT_GREEN;
+        sb.setSpan(new ForegroundColorSpan(markerColor), 0, 1,
                 Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
         sb.append(entry.displayLabel);
         return sb;
@@ -3584,6 +3651,7 @@ public class MainActivity extends Activity implements AppRepository.Listener {
      */
     private TextView makeDesktopLabel(CharSequence text) {
         TextView label = new TextView(this);
+        label.setTag("desktop_label");
         label.setText(text);
         label.setTextColor(Color.WHITE);
         label.setTextSize(TypedValue.COMPLEX_UNIT_SP, prefs.getLabelTextSizeSp());
@@ -3616,8 +3684,18 @@ public class MainActivity extends Activity implements AppRepository.Listener {
         if (desktopLabelBackdropCache != null) return desktopLabelBackdropCache;
         // Тёмная «таблетка»: 8/10/20 — тот же тон, что у скрима, чтобы не
         // выглядело чужеродным на обоих стилях темы.
-        int alpha = Legibility.requiredBackdropAlpha(8, 10, 20, 255, 255, 255,
-                DESKTOP_LABEL_MIN_CONTRAST, 190);
+        //
+        // Непрозрачность считается по НАИМЕНЕЕ контрастному переднему плану,
+        // а не только по белому тексту. На подложке лежат два цвета: белая
+        // подпись и мятный маркер нового приложения. Белый проходит 4,5:1 уже
+        // при alpha 143, а маркер на той же подложке даёт лишь 3,18:1 на белых
+        // обоях — то есть самый светлый случай ограничивает именно он. Если
+        // брать только белый, тест проходит, а маркер не читается.
+        int alpha = Legibility.requiredBackdropAlpha(8, 10, 20,
+                (GlassTheme.WALLPAPER_NEW_APP_MARKER >> 16) & 0xFF,
+                (GlassTheme.WALLPAPER_NEW_APP_MARKER >> 8) & 0xFF,
+                GlassTheme.WALLPAPER_NEW_APP_MARKER & 0xFF,
+                DESKTOP_LABEL_MIN_CONTRAST, DESKTOP_LABEL_MIN_ALPHA_MAX);
         desktopLabelBackdropCache = GlassTheme.makeGlassRect(
                 this, (alpha << 24) | 0x00080A14, Color.TRANSPARENT, 8f, 0f);
         return desktopLabelBackdropCache;
@@ -3652,7 +3730,10 @@ public class MainActivity extends Activity implements AppRepository.Listener {
             return;
         }
         pageSingleHint.setText("Страница одна · свайп вбок не листает · + добавить страницу");
-        pageSingleHint.setTextColor(theme.textSecondary);
+        pageSingleHint.setTextColor(Color.WHITE);
+        pageSingleHint.setShadowLayer(2f, 0f, 1f, Color.argb(150, 0, 0, 0));
+        pageSingleHint.setPadding(dp(8), dp(4), dp(8), dp(4));
+        pageSingleHint.setBackground(desktopLabelBackdrop());
         pageSingleHint.setVisibility(View.VISIBLE);
     }
 
@@ -3660,12 +3741,13 @@ public class MainActivity extends Activity implements AppRepository.Listener {
      * Объяснение «Настроек с ограниченным доступом» с двумя кнопками.
      *
      * Показывается вместо тупика: человек открывает спецвозможности, видит
-     * отказ системы и не знает, что переключатель службы серый не из-за
-     * прошивки и не из-за Doxaiz, а потому что Android 13+ запрещает
-     * спецвозможности приложению, установленному из APK вручную.
+     * отказ системы и не понимает, связано ли это с restricted settings,
+     * прошивкой или другой причиной. На Android 13+ часть способов установки
+     * APK может включить системное ограничение; приложение не может прочитать
+     * его app-op.
      *
-     * Кнопки ведут туда, где ограничение снимается (настройки приложения)
-     * и туда, где после этого включается служба.
+     * Кнопки ведут к сведениям о приложении для ручной проверки (если пункт
+     * доступен) и к экрану, где пользователь может повторить включение службы.
      */
     private void showRestrictedSettingsHelp() {
         LinearLayout box = createModalBox();
@@ -3688,17 +3770,18 @@ public class MainActivity extends Activity implements AppRepository.Listener {
         wLp.topMargin = dp(8);
         box.addView(why, wLp);
 
-        // Состояние ограничения показываем фактом: снято / действует / неизвестно.
-        // Гадать нельзя — на части прошивок чтение app-op запрещено системой.
-        Boolean unrestricted = RestrictedSettingsFix.isUnrestricted(this);
+        // Android закрывает чтение этого app-op обычным приложениям.
+        // Показываем неизвестное состояние, а не повторяем запрещённый запрос.
+        Boolean unrestricted = RestrictedSettingsFix.isUnrestricted();
         boolean shizukuInstalled = RestrictedSettingsFix.isShizukuInstalled(this);
         boolean shizukuReady = shizukuInstalled && ShizukuBridge.isConnected();
 
         TextView state = new TextView(this);
         state.setText(unrestricted == null
-                ? "Состояние ограничения система не сообщает"
+                ? "Android не разрешает приложению читать этот статус. "
+                        + "Если переключатель службы серый, используйте шаг 1 ниже."
                 : (unrestricted
-                        ? "Ограничение снято — можно включать службу"
+                        ? "Ограничение не применяется на этой версии Android"
                         : "Ограничение действует: переключатель службы будет серым"));
         state.setTextColor(unrestricted != null && unrestricted
                 ? theme.statusOkColor : theme.textPrimary);
@@ -3709,14 +3792,13 @@ public class MainActivity extends Activity implements AppRepository.Listener {
         stLp.topMargin = dp(8);
         box.addView(state, stLp);
 
-        // Источник установки решает, будет ли ограничение вообще. Это тот самый
-        // «встроенный обход»: установка через ADB не включает restricted settings,
-        // поэтому отдельное приложение-посредник не нужно.
+        // Источник установки — только подсказка, не доказательство состояния:
+        // Android не предоставляет приложению публичную проверку этого app-op.
         final int installSource = InstallSource.detect(this);
         TextView sourceLine = new TextView(this);
         sourceLine.setText(InstallSource.explain(installSource));
-        sourceLine.setTextColor(InstallSource.restrictionExpected(installSource)
-                ? theme.textPrimary : theme.statusOkColor);
+        // Цвет не кодирует «безопасность»: InstallSource не подтверждает app-op.
+        sourceLine.setTextColor(theme.textPrimary);
         sourceLine.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         sourceLine.setLineSpacing(dp(3), 1f);
         LinearLayout.LayoutParams srcLp = new LinearLayout.LayoutParams(
@@ -3727,10 +3809,10 @@ public class MainActivity extends Activity implements AppRepository.Listener {
 
         TextView steps = new TextView(this);
         steps.setText(AccessibilitySetup.restrictedSettingsStep()
-                + "\n\nЕсли пункта нет вовсе (Transsion и часть прошивок), остаётся ADB:\n"
+                + "\n\nЕсли пункта нет вовсе (на некоторых прошивках), можно попробовать ADB:\n"
                 + RestrictedSettingsFix.adbCommand(getPackageName())
-                + "\n\nНадёжнее — поставить сам APK через ADB: тогда ограничение "
-                + "не включается, и снимать нечего:\n"
+                + "\n\nТакже можно переустановить APK через ADB. Результат зависит от "
+                + "Android и прошивки; приложение не может прочитать итоговый статус:\n"
                 + RestrictedSettingsFix.adbInstallCommand(getPackageName()));
         steps.setTextColor(theme.textPrimary);
         steps.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
@@ -3746,13 +3828,11 @@ public class MainActivity extends Activity implements AppRepository.Listener {
         sLp.bottomMargin = dp(14);
         box.addView(steps, sLp);
 
-        // Быстрый путь. Если Shizuku уже запущен, ограничение снимается одной
-        // командой appops set ... allow без компьютера и без переходов по меню.
-        // Без Shizuku этой кнопки нет: обещать «автоматически», когда нечем,
-        // — то же самое, что молча не работать.
+        // При подключённом Shizuku можно выполнить shell-команду, но подтвердить
+        // фактический статус app-op обычное приложение после этого не может.
         if (shizukuReady) {
-            addModalAction(box, "Снять автоматически (Shizuku)\n"
-                            + "Команда appops set … ACCESS_RESTRICTED_SETTINGS allow",
+            addModalAction(box, "Выполнить команду через Shizuku\n"
+                            + "Попробовать разрешить ACCESS_RESTRICTED_SETTINGS",
                     theme.accentColor, this::applyRestrictedSettingsFix);
         } else if (shizukuInstalled) {
             addModalAction(box, "Shizuku установлен, но не запущен\n"
@@ -3762,9 +3842,9 @@ public class MainActivity extends Activity implements AppRepository.Listener {
                             Toast.LENGTH_LONG).show());
         }
 
-        // Кнопки идут в порядке шагов: сначала снять ограничение, потом включить службу.
-        addModalAction(box, "Шаг 1 · Снять ограничение\n"
-                        + "Настройки → Приложения → Doxaiz → «"
+        // Сначала ручная проверка разрешения (если пункт есть), затем возврат к службе.
+        addModalAction(box, "Шаг 1 · Открыть сведения о Doxaiz\n"
+                        + "Если есть, найдите в меню «"
                         + AccessibilitySetup.RESTRICTED_SETTINGS_TITLE + "»",
                 theme.accentColor, () -> {
                     dismissModal();
@@ -3781,7 +3861,16 @@ public class MainActivity extends Activity implements AppRepository.Listener {
                 });
         addModalAction(box, "Закрыть", theme.textSecondary, this::dismissModal);
 
-        showModalCard(box, Gravity.CENTER, false);
+        // На небольших экранах или при крупном системном шрифте карточка выше
+        // доступной области. Скролл сохраняет все действия достижимыми.
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(false);
+        scroll.setClipToPadding(false);
+        scroll.setVerticalScrollBarEnabled(true);
+        scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+        scroll.addView(box, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        showModalCard(scroll, Gravity.CENTER, false);
     }
 
     /**
@@ -3905,10 +3994,14 @@ public class MainActivity extends Activity implements AppRepository.Listener {
                 && pageDotsBar.getChildCount() == count) {
             if (dotsLastActiveIdx == currentPage) return;
             if (dotsLastActiveIdx >= 0 && dotsLastActiveIdx < count) {
-                stylePageDotView(pageDotsBar.getChildAt(dotsLastActiveIdx), dotsLastActiveIdx == homeIdx, false);
+                View oldDot = pageDotsBar.getChildAt(dotsLastActiveIdx);
+                setPageDotContentDescription(oldDot, dotsLastActiveIdx, homeIdx, false);
+                stylePageDotView(oldDot, dotsLastActiveIdx == homeIdx, false);
             }
             if (currentPage >= 0 && currentPage < count) {
-                stylePageDotView(pageDotsBar.getChildAt(currentPage), currentPage == homeIdx, true);
+                View newDot = pageDotsBar.getChildAt(currentPage);
+                setPageDotContentDescription(newDot, currentPage, homeIdx, true);
+                stylePageDotView(newDot, currentPage == homeIdx, true);
             }
             dotsLastActiveIdx = currentPage;
             return;
@@ -3925,6 +4018,7 @@ public class MainActivity extends Activity implements AppRepository.Listener {
                 lp.leftMargin = dp(4);
                 lp.rightMargin = dp(4);
                 homeDot.setLayoutParams(lp);
+                setPageDotContentDescription(homeDot, i, homeIdx, active);
                 stylePageDotView(homeDot, true, active);
                 homeDot.setOnClickListener(v -> {
                     currentPage = homeIdx;
@@ -3939,6 +4033,7 @@ public class MainActivity extends Activity implements AppRepository.Listener {
                 lp.leftMargin = dp(4);
                 lp.rightMargin = dp(4);
                 dot.setLayoutParams(lp);
+                setPageDotContentDescription(dot, idx, homeIdx, active);
                 stylePageDotView(dot, false, active);
                 dot.setOnClickListener(v -> {
                     currentPage = idx;
@@ -3955,20 +4050,47 @@ public class MainActivity extends Activity implements AppRepository.Listener {
         dotsLastActiveIdx = currentPage;
     }
 
+    private void setPageDotContentDescription(View dot, int pageIndex, int homeIndex, boolean active) {
+        if (dot == null) return;
+        if (pageIndex == homeIndex) {
+            dot.setContentDescription(active
+                    ? "Домашняя страница, текущая"
+                    : "Перейти на домашнюю страницу");
+        } else {
+            dot.setContentDescription(active
+                    ? "Страница " + (pageIndex + 1) + ", текущая"
+                    : "Перейти на страницу " + (pageIndex + 1));
+        }
+    }
+
     private void stylePageDotView(View dot, boolean isHome, boolean active) {
         if (dot == null) return;
         if (isHome && dot instanceof ImageView) {
-            tintIcon((ImageView) dot, active ? theme.dotActiveColor : theme.dotInactiveColor);
+            // Keep the home glyph white on a near-opaque dark plate. The bright
+            // outline separates it on dark wallpapers; the plate separates it
+            // on bright wallpapers. Do not rely on a theme accent over unknown pixels.
+            dot.setBackground(GlassTheme.makeGlassRect(
+                    this, GlassTheme.PAGE_INDICATOR_PLATE,
+                    GlassTheme.PAGE_HOME_BORDER, 6f, 1f));
+            tintIcon((ImageView) dot, Color.WHITE);
+            int sz = active ? dp(16) : dp(13);
+            ViewGroup.LayoutParams lp = dot.getLayoutParams();
+            if (lp != null && (lp.width != sz || lp.height != sz)) {
+                lp.width = sz;
+                lp.height = sz;
+                dot.setLayoutParams(lp);
+            }
         } else {
-            // На светлых обоях белые точки были не видны совсем. Теперь каждая
-            // точка лежит на тонкой тёмной обводке: она читается и на светлом, и
-            // на тёмном фоне, независимо от обоев пользователя.
+            // Opposite treatments keep current and inactive markers distinct on
+            // either extreme: active = dark plate/light outline; inactive =
+            // light fill/dark outline. Each outline is >=3:1 on its matching wallpaper.
             dot.setBackground(GlassTheme.makeGlassRect(
                     this,
-                    active ? 0xFFFFFFFF : 0x99FFFFFF,
-                    0x66000000, 4f, 1f
+                    active ? GlassTheme.PAGE_INDICATOR_PLATE : 0x99FFFFFF,
+                    active ? GlassTheme.PAGE_HOME_BORDER : GlassTheme.PAGE_INDICATOR_BORDER,
+                    4f, 1f
             ));
-            int sz = active ? dp(6) : dp(5);
+            int sz = active ? dp(7) : dp(6);
             ViewGroup.LayoutParams lp = dot.getLayoutParams();
             if (lp != null && (lp.width != sz || lp.height != sz)) {
                 lp.width = sz;
@@ -4010,6 +4132,7 @@ public class MainActivity extends Activity implements AppRepository.Listener {
 
             if (showDockLbl) {
                 TextView dl = new TextView(this);
+                dl.setTag("desktop_label");
                 dl.setText(entry.displayLabel);
                 dl.setTextColor(Color.WHITE);
                 dl.setTextSize(TypedValue.COMPLEX_UNIT_SP, dockLabelSp);
@@ -4443,7 +4566,16 @@ public class MainActivity extends Activity implements AppRepository.Listener {
                 dlp.leftMargin = dp(4);
                 dlp.rightMargin = dp(4);
                 d.setLayoutParams(dlp);
-                d.setBackground(GlassTheme.makeCircle(act ? Color.WHITE : 0x55FFFFFF));
+                // Same plate/outline pairing as the page markers: these dots ride
+                // straight on the wallpaper, so the outline — not the fill — has to
+                // stay >=3:1 on both a white and a black extreme.
+                d.setContentDescription("Страница папки " + (i + 1) + " из " + allFolders.size()
+                        + (act ? " (текущая)" : ""));
+                d.setBackground(GlassTheme.makeCircle(
+                        act ? GlassTheme.PAGE_INDICATOR_PLATE : 0x99FFFFFF,
+                        act ? GlassTheme.PAGE_HOME_BORDER : GlassTheme.PAGE_INDICATOR_BORDER,
+                        Math.max(1, dp(1))
+                ));
                 if (!act) {
                     d.setOnClickListener(v -> {
                         folderZoomOriginX = -1f;
@@ -4538,17 +4670,24 @@ public class MainActivity extends Activity implements AppRepository.Listener {
     /**
      * Цвет подписи на кнопке, залитой переданным цветом.
      *
-     * Кнопки пакетного выбора заливаются акцентом (ACCENT_BLUE/RED; белый текст
-     * поверх них — 5,29–5,98:1) либо мягкой подложкой SHADE_TILE_OFF, где белая
-     * подпись в светлой теме невидима (1,3:1). Поэтому цвет считается по
-     * фактической светлоте заливки, а не выбирается отдельно для каждой кнопки.
+     * На тёмной заливке берём белый foreground; на яркой — тёмный. Правило
+     * смотрит на сам цвет, а не на тему: тёмные темы тоже используют яркие
+     * розовые/фиолетовые акценты, на которых белая подпись теряет контраст.
      */
     private static int filledButtonText(int fillColor) {
         int r = (fillColor >> 16) & 0xFF;
         int g = (fillColor >> 8) & 0xFF;
         int b = fillColor & 0xFF;
-        double luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-        return luma > 140 ? GlassTheme.TEXT_PRIMARY : Color.WHITE;
+        int darkForeground = GlassTheme.LIGHT_SURFACES
+                ? GlassTheme.TEXT_PRIMARY : 0xFF18181B;
+        double whiteContrast = Legibility.contrastRatio(255, 255, 255, r, g, b);
+        double darkContrast = Legibility.contrastRatio(
+                (darkForeground >> 16) & 0xFF,
+                (darkForeground >> 8) & 0xFF,
+                darkForeground & 0xFF, r, g, b);
+        // Lightness is a cheap screen, but choosing by actual WCAG ratio avoids
+        // borderline failures on bright, saturated accents such as Sakura pink.
+        return whiteContrast >= darkContrast ? Color.WHITE : darkForeground;
     }
 
     private static String formatRussianAppsCount(int n) {
@@ -4765,12 +4904,12 @@ public class MainActivity extends Activity implements AppRepository.Listener {
         sortChip.setPadding(dp(10), dp(7), dp(11), dp(7));
         sortChip.setBackground(GlassTheme.makeGlassRect(
                 this,
-                sortHighlighted ? 0xFF1B2B45 : theme.cardBgColor,
+                sortHighlighted ? GlassTheme.TILE_ACTIVE_BLUE : theme.cardBgColor,
                 sortHighlighted ? GlassTheme.ACCENT_BLUE : theme.cardBorderColor,
                 14f, 1f
         ));
         ImageView sortIco = VectorGlyphs.makeIconView(this, "sort", 14,
-                sortHighlighted ? GlassTheme.ACCENT_BLUE : theme.textSecondary);
+                sortHighlighted ? Color.WHITE : theme.textSecondary);
         LinearLayout.LayoutParams siLp = new LinearLayout.LayoutParams(dp(14), dp(14));
         siLp.rightMargin = dp(5);
         sortChip.addView(sortIco, siLp);
@@ -4897,14 +5036,14 @@ public class MainActivity extends Activity implements AppRepository.Listener {
         addChip.setGravity(Gravity.CENTER_VERTICAL);
         addChip.setPadding(dp(10), dp(7), dp(11), dp(7));
         addChip.setBackground(GlassTheme.makeGlassRect(
-                this, 0x262B8BFF, 0x662B8BFF, 14f, 1f
+                this, theme.accentSoftBg, theme.accentColor, 14f, 1f
         ));
         LinearLayout.LayoutParams acLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
         );
         acLp.leftMargin = dp(6);
         addChip.setLayoutParams(acLp);
-        ImageView pIco = VectorGlyphs.makeIconView(this, "plus", 13, GlassTheme.ACCENT_BLUE);
+        ImageView pIco = VectorGlyphs.makeIconView(this, "plus", 13, theme.accentColor);
         LinearLayout.LayoutParams piLp = new LinearLayout.LayoutParams(dp(13), dp(13));
         piLp.rightMargin = dp(4);
         addChip.addView(pIco, piLp);
@@ -4912,7 +5051,7 @@ public class MainActivity extends Activity implements AppRepository.Listener {
         pTv.setText("Раздел");
         pTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         pTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        pTv.setTextColor(theme.styleMode == Prefs.STYLE_CLASSIC_LIGHT ? GlassTheme.ACCENT_BLUE : 0xFF93C5FD);
+        pTv.setTextColor(GlassTheme.ACCENT_BLUE_ON_SOFT);
         addChip.addView(pTv);
         addChip.setOnClickListener(v -> {
             if (prefs.isHapticFeedbackEnabled()) {
@@ -4952,12 +5091,13 @@ public class MainActivity extends Activity implements AppRepository.Listener {
         chip.setText(text);
         chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         chip.setTypeface(Typeface.create(active ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
-        chip.setTextColor(active ? theme.chipActiveText : (isCustom ? Color.WHITE : theme.textSecondary));
+        chip.setTextColor(active ? theme.chipActiveText
+                : (isCustom ? GlassTheme.ACCENT_BLUE_ON_SOFT : theme.textSecondary));
         chip.setPadding(dp(12), dp(7), dp(12), dp(7));
         chip.setBackground(GlassTheme.makeGlassRect(
                 this,
-                active ? theme.chipActiveBg : (isCustom ? 0xFF1E2433 : theme.cardBgColor),
-                active ? theme.chipActiveBorder : (isCustom ? 0x4460A5FA : theme.cardBorderColor),
+                active ? theme.chipActiveBg : (isCustom ? theme.accentSoftBg : theme.cardBgColor),
+                active ? theme.chipActiveBorder : (isCustom ? theme.accentColor : theme.cardBorderColor),
                 14f, 1f
         ));
         LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
@@ -5002,6 +5142,14 @@ public class MainActivity extends Activity implements AppRepository.Listener {
      * текста). Контраст считается по худшему случаю — белые обои.
      */
     private static final double DESKTOP_LABEL_MIN_CONTRAST = 4.5;
+    /**
+     * Потолок непрозрачности подложки подписи. Нужен как страховка: если ни
+     * одна непрозрачность до потолка не даёт требуемого контраста,
+     * {@link Legibility#requiredBackdropAlpha} возвращает потолок вместо того,
+     * чтобы сделать «таблетку» сплошной. Значение то же, что было до выноса в
+     * константу.
+     */
+    private static final int DESKTOP_LABEL_MIN_ALPHA_MAX = 190;
     private final Runnable pendingDrawerFilter = this::runPendingDrawerFilter;
     /** Сколько занял последний пересчёт каталога: 0 — ещё не считали. */
     private long lastDrawerFilterCostNs = 0L;
@@ -5479,7 +5627,8 @@ public class MainActivity extends Activity implements AppRepository.Listener {
                 vh.icon.setLayoutParams(iLp);
             }
             if (isList) {
-                int listKey = (prefs.getGlassOpacity() << 3) | (prefs.getDrawerStyle() << 2) | (prefs.getVisualStyle() == Prefs.STYLE_CLASSIC_LIGHT ? 2 : 0) | 1;
+                int listKey = DrawerListAppearance.backgroundCacheKey(
+                        prefs.getGlassOpacity(), prefs.getDrawerStyle(), prefs.getVisualStyle());
                 if (vh.appliedBgKey != listKey) {
                     convertView.setBackground(GlassTheme.makeGlassRect(
                             MainActivity.this, theme.cardBgColor, theme.cardBorderColor, 16f, 1f
@@ -5504,6 +5653,8 @@ public class MainActivity extends Activity implements AppRepository.Listener {
                     boolean sel = drawerBatchSelectedPkgs.contains(entry.packageName);
                     vh.checkBadge.setVisibility(View.VISIBLE);
                     vh.checkBadge.setText(sel ? "✓" : "");
+                    vh.checkBadge.setTextColor(sel
+                            ? GlassTheme.accentForegroundColor() : theme.textPrimary);
                     int desiredState = sel ? 2 : 1;
                     if (vh.batchBgState != desiredState) {
                         vh.batchBgState = desiredState;
@@ -5686,10 +5837,11 @@ public class MainActivity extends Activity implements AppRepository.Listener {
     private String pendingFolderRefreshId;
 
     private void updateDragRemoveBarStyle(boolean active) {
-        int bg = active ? Color.argb(230, 185, 28, 28) : theme.dialogBgColor;
+        int bg = active ? GlassTheme.ACCENT_RED : theme.dialogBgColor;
         int border = active ? theme.dangerColor : theme.dialogBorderColor;
         dragRemoveBar.setBackground(GlassTheme.makeGlassRect(this, bg, border, 20f, 1.2f));
-        dragRemoveBar.setTextColor(active ? Color.WHITE : theme.textPrimary);
+        dragRemoveBar.setTextColor(active
+                ? GlassTheme.accentForegroundColor() : theme.textPrimary);
     }
 
     private void updateActiveDragPosition(float rawX, float rawY) {
@@ -5992,11 +6144,16 @@ public class MainActivity extends Activity implements AppRepository.Listener {
                 case MotionEvent.ACTION_DOWN:
                     touchDownX = ev.getRawX();
                     touchDownY = ev.getRawY();
+                    homeSwipeStartedInReservedTopZone = !GestureRules.startsBelowStatusBar(
+                            touchDownY, Math.max(insetTop, dp(24)), dp(4));
                     verticalSwipeTriggered = false;
                     touchedSwipeUpAppKey = null;
                     touchedSwipeUpAnchor = null;
                     break;
                 case MotionEvent.ACTION_MOVE:
+                    // Status bar свайп принадлежит Android SystemUI. Не вызываем
+                    // одновременно жест лаунчера — иначе на экране оказываются две шторки.
+                    if (homeSwipeStartedInReservedTopZone) break;
                     if (!verticalSwipeTriggered && ev.getPointerCount() == 1) {
                         float dx = ev.getRawX() - touchDownX;
                         float dy = ev.getRawY() - touchDownY;
@@ -6046,6 +6203,7 @@ public class MainActivity extends Activity implements AppRepository.Listener {
                 case MotionEvent.ACTION_CANCEL:
                     touchedSwipeUpAppKey = null;
                     touchedSwipeUpAnchor = null;
+                    homeSwipeStartedInReservedTopZone = false;
                     if (verticalSwipeTriggered) {
                         verticalSwipeTriggered = false;
                         return true;
@@ -6177,6 +6335,13 @@ public class MainActivity extends Activity implements AppRepository.Listener {
 
     private void showDoxaizShade(boolean animateEntry) {
         if (quickShadeHelper == null) return;
+        if (prefs.getShadeStyle() == Prefs.SHADE_STYLE_SYSTEM) {
+            // Единственный источник панели при выборе «Системная» — Android;
+            // не показываем поверх неё ещё и копию Quick Shade Doxaiz.
+            quickShadeHelper.dismiss();
+            expandNotificationShade();
+            return;
+        }
         dismissModal();
         if (headsUpBannerHelper != null) headsUpBannerHelper.hideImmediate();
         quickShadeHelper.show(pendingShadeTab);
@@ -7049,7 +7214,7 @@ public class MainActivity extends Activity implements AppRepository.Listener {
                 row.setGravity(Gravity.CENTER_VERTICAL);
                 row.setPadding(dp(8), dp(7), dp(8), dp(7));
                 if (sel) {
-                    row.setBackground(GlassTheme.makeRoundedRect(0x262B8BFF, dp(12)));
+                    row.setBackground(GlassTheme.makeRoundedRect(theme.accentSoftBg, dp(12)));
                 }
 
                 ImageView ico = new ImageView(this);
@@ -7069,7 +7234,7 @@ public class MainActivity extends Activity implements AppRepository.Listener {
 
                 TextView chk = new TextView(this);
                 chk.setGravity(Gravity.CENTER);
-                chk.setTextColor(Color.WHITE);
+                chk.setTextColor(GlassTheme.accentForegroundColor());
                 chk.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
                 chk.setTypeface(Typeface.DEFAULT_BOLD);
                 chk.setText(sel ? "✓" : "");
@@ -7115,7 +7280,7 @@ public class MainActivity extends Activity implements AppRepository.Listener {
 
         TextView saveBtn = new TextView(this);
         saveBtn.setText(isEdit ? "Сохранить" : "Создать раздел");
-        saveBtn.setTextColor(Color.WHITE);
+        saveBtn.setTextColor(GlassTheme.accentForegroundColor());
         saveBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         saveBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         saveBtn.setBackground(GlassTheme.makeRoundedRect(GlassTheme.ACCENT_BLUE, dp(12)));
@@ -7347,7 +7512,7 @@ public class MainActivity extends Activity implements AppRepository.Listener {
                 editBtn.setBackground(GlassTheme.makeRoundedRect(0x22FFFFFF, dp(9)));
                 editBtn.setPadding(dp(7), dp(6), dp(7), dp(6));
                 editBtn.addView(VectorGlyphs.makeIconView(this, "edit", 14,
-                        theme.styleMode == Prefs.STYLE_CLASSIC_LIGHT ? GlassTheme.ACCENT_BLUE : 0xFF93C5FD),
+                        theme.accentColor),
                         new FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER));
                 LinearLayout.LayoutParams ebLp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -7356,10 +7521,11 @@ public class MainActivity extends Activity implements AppRepository.Listener {
                 row.addView(editBtn, ebLp);
 
                 FrameLayout delBtn = new FrameLayout(this);
-                delBtn.setBackground(GlassTheme.makeRoundedRect(0x26EF4444, dp(9)));
+                delBtn.setBackground(GlassTheme.makeRoundedRect(
+                        (theme.dangerColor & 0x00FFFFFF) | 0x26000000, dp(9)));
                 delBtn.setPadding(dp(7), dp(6), dp(7), dp(6));
                 delBtn.addView(VectorGlyphs.makeIconView(this, "trash", 14,
-                        theme.styleMode == Prefs.STYLE_CLASSIC_LIGHT ? 0xFF9E1C2A : 0xFFFCA5A5),
+                        theme.dangerColor),
                         new FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER));
                 LinearLayout.LayoutParams dbLp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -7382,11 +7548,12 @@ public class MainActivity extends Activity implements AppRepository.Listener {
         // Кнопка «+ Создать раздел»
         TextView addBtn = new TextView(this);
         addBtn.setText("+ Создать свой раздел");
-        addBtn.setTextColor(theme.styleMode == Prefs.STYLE_CLASSIC_LIGHT ? GlassTheme.ACCENT_BLUE : 0xFF93C5FD);
+        addBtn.setTextColor(GlassTheme.ACCENT_BLUE_ON_SOFT);
         addBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         addBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         addBtn.setGravity(Gravity.CENTER);
-        addBtn.setBackground(GlassTheme.makeGlassRect(this, 0x262B8BFF, 0x662B8BFF, 13f, 1f));
+        addBtn.setBackground(GlassTheme.makeGlassRect(
+                this, theme.accentSoftBg, theme.accentColor, 13f, 1f));
         addBtn.setPadding(dp(12), dp(9), dp(12), dp(9));
         LinearLayout.LayoutParams abLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
@@ -7617,7 +7784,7 @@ public class MainActivity extends Activity implements AppRepository.Listener {
         if (drawerBatchBtn == null || drawerBatchIcon == null || theme == null) return;
         if (drawerBatchMode) {
             drawerBatchBtn.setBackground(GlassTheme.makeRoundedRect(GlassTheme.ACCENT_RED, dp(12)));
-            tintIcon(drawerBatchIcon, Color.WHITE);
+            tintIcon(drawerBatchIcon, GlassTheme.accentForegroundColor());
         } else {
             drawerBatchBtn.setBackground(null);
             tintIcon(drawerBatchIcon, theme.textPrimary);
@@ -7802,10 +7969,15 @@ public class MainActivity extends Activity implements AppRepository.Listener {
                 for (int c = 0; c < 4; c++) {
                     View dot = new View(this);
                     boolean on = dotIdx < filledDots;
+                    // Filled slots use a theme accent/muted tone; empty slots
+                    // are outlined so their state stays visible on both dark and
+                    // porcelain page-preview surfaces.
+                    int fill = on
+                            ? (active ? GlassTheme.ACCENT_BLUE : GlassTheme.TEXT_MUTED)
+                            : Color.TRANSPARENT;
+                    int border = on ? Color.TRANSPARENT : theme.textHint;
                     dot.setBackground(GlassTheme.makeGlassRect(
-                            this,
-                            on ? (active ? GlassTheme.ACCENT_BLUE : GlassTheme.TEXT_MUTED) : 0xFF34343A,
-                            Color.TRANSPARENT, 4f, 0f
+                            this, fill, border, 4f, on ? 0f : 1f
                     ));
                     LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(dp(12), dp(12));
                     dLp.setMargins(dp(3), dp(3), dp(3), dp(3));
@@ -7834,7 +8006,7 @@ public class MainActivity extends Activity implements AppRepository.Listener {
             final boolean isHomePage = (pageIdx == getEffectiveHomePageIndex());
             cLbl.setText(isHomePage ? ("Главный • " + itemCount + " эл.") : (itemCount == 0 ? "Пусто" : itemCount + " эл."));
             cLbl.setTextColor(isHomePage ? GlassTheme.ACCENT_GREEN
-                    : (active ? GlassTheme.ACCENT_BLUE : GlassTheme.TEXT_MUTED));
+                    : (active ? GlassTheme.ACCENT_BLUE_ON_SOFT : GlassTheme.TEXT_MUTED));
             cLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.2f);
             inner.addView(cLbl);
 
@@ -7846,12 +8018,12 @@ public class MainActivity extends Activity implements AppRepository.Listener {
             FrameLayout homeBtn = new FrameLayout(this);
             homeBtn.setBackground(GlassTheme.makeGlassRect(
                     this,
-                    isHomePage ? 0xFF143523 : 0xFF2E2E34,
-                    isHomePage ? 0xFF22C55E : 0xFF44444D,
+                    isHomePage ? GlassTheme.SWITCH_ON : GlassTheme.SHADE_TILE_OFF,
+                    isHomePage ? GlassTheme.ACCENT_GREEN : theme.cardBorderColor,
                     11f, 0.8f
             ));
             ImageView homeIco = VectorGlyphs.makeIconView(
-                    this, "home", 11, isHomePage ? 0xFF4ADE80 : 0xFFB0B3BC);
+                    this, "home", 11, isHomePage ? Color.WHITE : theme.textSecondary);
             FrameLayout.LayoutParams hiLp = new FrameLayout.LayoutParams(dp(11), dp(11));
             hiLp.gravity = Gravity.CENTER;
             homeBtn.addView(homeIco, hiLp);
@@ -8000,16 +8172,15 @@ public class MainActivity extends Activity implements AppRepository.Listener {
         col.setPadding(dp(4), dp(10), dp(4), dp(10));
         col.setBackground(GlassTheme.makeGlassRect(
                 this,
-                active ? GlassTheme.ACCENT_BLUE : GlassTheme.SHADE_TILE_OFF,
+                active ? GlassTheme.TILE_ACTIVE_BLUE : GlassTheme.SHADE_TILE_OFF,
                 Color.TRANSPARENT, 16f, 0f
         ));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         if (leftGap) lp.leftMargin = dp(8);
         col.setLayoutParams(lp);
 
-        // На светлой палитре ACCENT_BLUE (#2169CD) под белой иконкой даёт 5,29:1,
-        // а на мягкой SHADE_TILE_OFF белый был бы невидим — цвет иконки и подписи
-        // зависит от того, активна кнопка или нет.
+        // Активная плитка получает тёмный TILE_ACTIVE_BLUE во всех палитрах,
+        // поэтому белая иконка читается; неактивная берёт цвет поверхности темы.
         ImageView iv = VectorGlyphs.makeIconView(this, glyph, 20,
                 active ? Color.WHITE : GlassTheme.TEXT_PRIMARY);
         col.addView(iv, new LinearLayout.LayoutParams(dp(20), dp(20)));
@@ -8713,17 +8884,13 @@ public class MainActivity extends Activity implements AppRepository.Listener {
         addSectionTitle("Внешний вид");
         LinearLayout lookCard = createGlassSectionCard();
 
-        // Четыре стиля: палитры Сакуры и Кибер-Аниме посчитаны и проверены
-        // контрастом (ContrastTest), поэтому они снова доступны для выбора,
-        // а не сворачиваются в графит при сохранении.
-        addOptionGroup(lookCard, "Тема оформления",
-                new String[]{"Графит", "Светлая", "Сакура", "Кибер"},
-                visualStyleChipIndex(prefs.getVisualStyle()), index -> {
-                    prefs.setVisualStyle(styleFromChipIndex(index));
-                    // Только цвета: страницы рабочего стола не пересобираются.
-                    applyThemeColorsOnly();
-                    rebuildSettingsContent();
-                });
+        // Четыре темы показываются мини-превью, а не одинаковыми текстовыми чипами.
+        addThemePicker(lookCard, prefs.getVisualStyle(), index -> {
+            prefs.setVisualStyle(styleFromThemeIndex(index));
+            // Только цвета: страницы рабочего стола не пересобираются.
+            applyThemeColorsOnly();
+            rebuildSettingsContent();
+        });
         addDivider(lookCard);
         addOptionGroup(lookCard, "Обои рабочего стола",
                 new String[]{"Куруми × Сяо Бай", "Системные"},
@@ -8855,12 +9022,18 @@ public class MainActivity extends Activity implements AppRepository.Listener {
         LinearLayout styleCard = createGlassSectionCard();
 
         addOptionGroup(styleCard, "Стиль шторки уведомлений",
-                new String[]{"Современный", "Классический", "Системная"},
+                new String[]{"XOS · Infinix", "Классический", "Системная"},
                 prefs.getShadeStyle(),
                 index -> {
                     prefs.setShadeStyle(index);
                     rebuildSettingsContent();
                 });
+        TextView shadeSystemHint = new TextView(this);
+        shadeSystemHint.setText("«XOS · Infinix» — компактный центр управления: 8 плиток сразу, остальные раскрываются; свайп в сторону переключает уведомления. «Системная» открывает настоящую шторку Android. Защищённые переключатели запускают системные панели вместо недоступного действия.");
+        shadeSystemHint.setTextColor(theme.textSecondary);
+        shadeSystemHint.setTextSize(12f);
+        shadeSystemHint.setPadding(dp(4), dp(4), dp(4), dp(10));
+        styleCard.addView(shadeSystemHint);
 
         addDivider(styleCard);
         int activeTileCount = prefs.getShadeTiles().size();
@@ -8922,7 +9095,7 @@ public class MainActivity extends Activity implements AppRepository.Listener {
 
             addDivider(styleCard);
             addActionRow(styleCard, "Открыть шторку для проверки",
-                    "Посмотреть выбранный стиль (" + (prefs.getShadeStyle() == Prefs.SHADE_STYLE_REDMI ? "Классический" : "Современный") + ")",
+                    "Посмотреть выбранный стиль (" + (prefs.getShadeStyle() == Prefs.SHADE_STYLE_REDMI ? "Классический" : "XOS · Infinix") + ")",
                     this::showDoxaizShade);
         }
 
@@ -8948,7 +9121,7 @@ public class MainActivity extends Activity implements AppRepository.Listener {
                     this::openAccessibilitySettings);
             addDivider(recentsRamCard);
             addActionRow(recentsRamCard, "Служба не включается? «Настройки с ограниченным доступом»",
-                    "Android 13+: сначала снять ограничение в настройках приложения — два шага",
+                    "Если Android блокирует службу: проверьте разрешение в сведениях о Doxaiz",
                     this::showRestrictedSettingsHelp);
             settingsContent.addView(recentsRamCard);
         }
@@ -9154,7 +9327,11 @@ public class MainActivity extends Activity implements AppRepository.Listener {
                 () -> NetworkQualityHelper.openInternetQuickPanel(this));
 
         addDivider(netCard);
-        addActionRow(netCard, "Быстрый Частный DNS (ускорение отклика)",
+        // Частный DNS — это DNS-over-TLS: он шифрует запросы. Быстрее от этого
+        // не становится само по себе, а задержку провайдеров лаунчер не меряет —
+        // он только копирует адрес и открывает настройки. Поэтому в подписи
+        // «шифрование», а не «ускорение отклика»: см. §60, находка F-26.
+        addActionRow(netCard, "Частный DNS (шифрование запросов)",
                 "Сейчас: " + netStatus.dnsSummary + " • 1-тап копирование DNS",
                 this::showPrivateDnsModal);
 
@@ -9337,6 +9514,26 @@ public class MainActivity extends Activity implements AppRepository.Listener {
                 });
 
         addDivider(appsCard);
+        addOptionGroup(appsCard, "Вид меню приложений", new String[]{"Сетка", "Список"},
+                prefs.getDrawerMode() == Prefs.DRAWER_LIST ? 1 : 0,
+                index -> {
+                    prefs.setDrawerMode(index == 1 ? Prefs.DRAWER_LIST : Prefs.DRAWER_GRID);
+                    updateDrawerModeUi();
+                    rebuildSettingsContent();
+                });
+
+        addDivider(appsCard);
+        addToggleRow(appsCard, "Показывать память в меню приложений",
+                "ОЗУ и накопитель сверху; нажмите на ОЗУ, чтобы открыть недавние и фоновые карточки",
+                prefs.isShowDrawerMemory(),
+                checked -> {
+                    prefs.setShowDrawerMemory(checked);
+                    refreshDrawerMemory(true);
+                    refreshDrawerBgPill();
+                    rebuildSettingsContent();
+                });
+
+        addDivider(appsCard);
         addActionRow(appsCard, "Разложить все приложения по страницам",
                 "Заполнит страницы всеми установленными программами",
                 () -> showConfirmModal(
@@ -9389,8 +9586,13 @@ public class MainActivity extends Activity implements AppRepository.Listener {
         LinearLayout sysCard = createGlassSectionCard();
         MemoryHelper.Snapshot sysMem = memorySnapshot(false);
         if (sysMem == null) sysMem = MemoryHelper.read(this);
-        addActionRow(sysCard, "Быстрая очистка ОЗУ",
-                "Освободить фоновые кэш-процессы • " + sysMem.ramShortText,
+        String ramActionHint = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+                ? "Доступно ОЗУ: " + sysMem.ramFreeStr
+                        + " • Android 14+ не разрешает завершать чужие процессы"
+                : "Доступно ОЗУ: " + sysMem.ramFreeStr
+                        + " • запросы завершения без гарантии остановки процессов";
+        addActionRow(sysCard, "ОЗУ: проверить и запросить завершение фона",
+                ramActionHint,
                 this::runQuickRamBoost);
         addDivider(sysCard);
         long[] diskStats = repository.getDiskCacheStats();
@@ -9477,13 +9679,18 @@ public class MainActivity extends Activity implements AppRepository.Listener {
 
         TextView badge = new TextView(this);
         badge.setText(readyCount + " / 4 готово");
-        badge.setTextColor(readyCount == 4 ? GlassTheme.ACCENT_GREEN : GlassTheme.ACCENT_BLUE);
+        int readinessAccent = readyCount == 4 ? GlassTheme.ACCENT_GREEN : GlassTheme.ACCENT_BLUE;
+        // The not-ready badge has a translucent blue fill; use the dedicated
+        // blue-on-soft color instead of the brighter primary accent.
+        badge.setTextColor(readyCount == 4
+                ? (GlassTheme.LIGHT_SURFACES ? theme.textPrimary : readinessAccent)
+                : GlassTheme.ACCENT_BLUE_ON_SOFT);
         badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         badge.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         badge.setPadding(dp(9), dp(4), dp(9), dp(4));
         badge.setBackground(GlassTheme.makeGlassRect(
                 this,
-                readyCount == 4 ? 0x2622C55E : 0x262B8BFF,
+                (readinessAccent & 0x00FFFFFF) | 0x26000000,
                 Color.TRANSPARENT, 10f, 0f
         ));
         hdr.addView(badge);
@@ -9501,16 +9708,15 @@ public class MainActivity extends Activity implements AppRepository.Listener {
         addDivider(card);
         addReadinessRow(card, "bolt", "Служба жестов и ОЗУ", "ОЗУ в недавних, блокировка и снимок",
                 okA11y, () -> {
-                    // Пока служба выключена, сначала объясняем порядок шагов:
-                    // при установке из APK на Android 13+ переключатель в
-                    // спецвозможностях серый до снятия ограничения.
+                    // Пока служба выключена, показываем проверку restricted settings:
+                    // Android может применить ограничение в зависимости от пути установки.
                     if (DoxaizLockService.isRunning()) openAccessibilitySettings();
                     else showRestrictedSettingsHelp();
                 });
         if (!okA11y) {
             addDivider(card);
             addReadinessRow(card, "lock", "Настройки с ограниченным доступом",
-                    "Android 13+: снять ограничение в настройках приложения",
+                    "Если переключатель серый: проверьте разрешение в сведениях о Doxaiz",
                     false, this::showRestrictedSettingsHelp);
         }
         addDivider(card);
@@ -9537,7 +9743,9 @@ public class MainActivity extends Activity implements AppRepository.Listener {
 
         FrameLayout icWrap = new FrameLayout(this);
         icWrap.setBackground(GlassTheme.makeGlassRect(
-                this, ok ? 0x2222C55E : GlassTheme.SHADE_TILE_OFF, Color.TRANSPARENT, 10f, 0f
+                this, ok ? ((GlassTheme.ACCENT_GREEN & 0x00FFFFFF) | 0x22000000)
+                        : GlassTheme.SHADE_TILE_OFF,
+                Color.TRANSPARENT, 10f, 0f
         ));
         ImageView iv = VectorGlyphs.makeIconView(this, glyph, 16, ok ? GlassTheme.ACCENT_GREEN : GlassTheme.TEXT_MUTED);
         FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(16), dp(16));
@@ -9567,13 +9775,16 @@ public class MainActivity extends Activity implements AppRepository.Listener {
 
         TextView btn = new TextView(this);
         btn.setText(ok ? "Готово" : "Включить");
-        btn.setTextColor(ok ? GlassTheme.ACCENT_GREEN : GlassTheme.TEXT_PRIMARY);
+        btn.setTextColor(ok
+                ? (GlassTheme.LIGHT_SURFACES ? theme.textPrimary : GlassTheme.ACCENT_GREEN)
+                : GlassTheme.accentForegroundColor());
         btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         btn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         btn.setPadding(dp(10), dp(6), dp(10), dp(6));
         btn.setBackground(GlassTheme.makeGlassRect(
                 this,
-                ok ? 0x2022C55E : 0xFF2B8BFF,
+                ok ? ((GlassTheme.ACCENT_GREEN & 0x00FFFFFF) | 0x22000000)
+                        : theme.accentColor,
                 Color.TRANSPARENT, 10f, 0f
         ));
         LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
@@ -9730,19 +9941,143 @@ public class MainActivity extends Activity implements AppRepository.Listener {
     private interface IntConsumer { void accept(int value); }
     private interface BoolConsumer { void accept(boolean value); }
 
-    /** Порядок чипов темы: Графит, Светлая, Сакура, Кибер. */
-    private static int visualStyleChipIndex(int style) {
-        switch (style) {
-            case Prefs.STYLE_CLASSIC_LIGHT: return 1;
-            case Prefs.STYLE_SAKURA_JADE:   return 2;
-            case Prefs.STYLE_CYBER_ANIME:   return 3;
-            case Prefs.STYLE_CLASSIC_DARK:
-            default:                        return 0;
+    private void addThemePicker(LinearLayout parent, int selectedStyle, final IntConsumer onSelect) {
+        TextView heading = new TextView(this);
+        heading.setText("Тема оформления");
+        heading.setTextColor(theme.textPrimary);
+        heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        parent.addView(heading);
+
+        final int[] styles = {
+                Prefs.STYLE_CLASSIC_DARK, Prefs.STYLE_CLASSIC_LIGHT,
+                Prefs.STYLE_SAKURA_JADE, Prefs.STYLE_CYBER_ANIME
+        };
+        final String[] names = {"Графит", "Порцелан", "Сакура", "Киберпанк"};
+        final String[] captions = {
+                "Сталь · мята", "Фарфор · индиго",
+                "Слива · лепестки", "Ультрафиолет · лайм"
+        };
+        final int[] backgrounds = {0xFF0C1116, 0xFFF7F4EC, 0xFF1B1018, 0xFF0B0B18};
+        final int[] surfaces = {0xFF20272F, 0xFFEDE9E0, 0xFF31202C, 0xFF1B1C31};
+        final int[] firstAccents = {0xFF315C92, 0xFF2169CD, 0xFF843B5E, 0xFF4D3C86};
+        final int[] secondAccents = {0xFF276247, 0xFF167746, 0xFF286755, 0xFF3F6529};
+        final int[] foregrounds = {0xFFF2F5F7, 0xFF201E1A, 0xFFFFF6F2, 0xFFF7F5FF};
+
+        LinearLayout grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams gridLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        gridLp.topMargin = dp(9);
+        grid.setLayoutParams(gridLp);
+
+        for (int rowIndex = 0; rowIndex < 2; rowIndex++) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (rowIndex == 0) rowLp.bottomMargin = dp(8);
+            row.setLayoutParams(rowLp);
+
+            for (int column = 0; column < 2; column++) {
+                final int index = rowIndex * 2 + column;
+                final boolean selected = styles[index] == selectedStyle;
+                LinearLayout option = new LinearLayout(this);
+                option.setOrientation(LinearLayout.VERTICAL);
+                option.setPadding(dp(8), dp(8), dp(8), dp(8));
+                option.setContentDescription("Тема «" + names[index] + "»"
+                        + (selected ? ", выбрана" : ", выбрать"));
+                option.setClickable(true);
+                option.setFocusable(true);
+                option.setBackground(GlassTheme.makeGlassRect(
+                        this, theme.cardBgColor,
+                        selected ? theme.chipActiveBorder : theme.cardBorderColor,
+                        16f, selected ? 1.5f : 0.8f));
+
+                LinearLayout preview = new LinearLayout(this);
+                preview.setOrientation(LinearLayout.VERTICAL);
+                preview.setPadding(dp(8), dp(6), dp(8), dp(6));
+                preview.setBackground(GlassTheme.makeRoundedRect(backgrounds[index], dp(11)));
+                LinearLayout.LayoutParams previewLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
+                option.addView(preview, previewLp);
+
+                LinearLayout miniHeader = new LinearLayout(this);
+                miniHeader.setOrientation(LinearLayout.HORIZONTAL);
+                miniHeader.setGravity(Gravity.CENTER_VERTICAL);
+                TextView miniClock = new TextView(this);
+                miniClock.setText("9:41");
+                miniClock.setTextColor(foregrounds[index]);
+                miniClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                miniClock.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+                miniHeader.addView(miniClock, new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                View miniDot = new View(this);
+                miniDot.setBackground(GlassTheme.makeCircle(firstAccents[index]));
+                miniHeader.addView(miniDot, new LinearLayout.LayoutParams(dp(7), dp(7)));
+                preview.addView(miniHeader);
+
+                LinearLayout miniTiles = new LinearLayout(this);
+                miniTiles.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout.LayoutParams miniTilesLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(9));
+                miniTilesLp.topMargin = dp(5);
+                preview.addView(miniTiles, miniTilesLp);
+                int[] swatches = {firstAccents[index], surfaces[index], secondAccents[index]};
+                for (int swatch = 0; swatch < swatches.length; swatch++) {
+                    View bar = new View(this);
+                    bar.setBackground(GlassTheme.makeRoundedRect(swatches[swatch], dp(5)));
+                    LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(0,
+                            ViewGroup.LayoutParams.MATCH_PARENT, swatch == 0 ? 1.25f : 1f);
+                    if (swatch > 0) barLp.leftMargin = dp(4);
+                    miniTiles.addView(bar, barLp);
+                }
+
+                LinearLayout nameRow = new LinearLayout(this);
+                nameRow.setOrientation(LinearLayout.HORIZONTAL);
+                nameRow.setGravity(Gravity.CENTER_VERTICAL);
+                LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                nameLp.topMargin = dp(6);
+                option.addView(nameRow, nameLp);
+                TextView name = new TextView(this);
+                name.setText(names[index]);
+                name.setTextColor(theme.textPrimary);
+                name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+                name.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+                name.setSingleLine(true);
+                name.setEllipsize(TextUtils.TruncateAt.END);
+                nameRow.addView(name, new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                if (selected) {
+                    TextView check = new TextView(this);
+                    check.setText("✓");
+                    check.setTextColor(theme.accentColor);
+                    check.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                    check.setTypeface(Typeface.DEFAULT_BOLD);
+                    nameRow.addView(check);
+                }
+
+                TextView caption = new TextView(this);
+                caption.setText(captions[index]);
+                caption.setTextColor(theme.textSecondary);
+                caption.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+                caption.setSingleLine(true);
+                caption.setEllipsize(TextUtils.TruncateAt.END);
+                option.addView(caption);
+                option.setOnClickListener(v -> onSelect.accept(index));
+
+                LinearLayout.LayoutParams optionLp = new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (column > 0) optionLp.leftMargin = dp(8);
+                row.addView(option, optionLp);
+            }
+            grid.addView(row);
         }
+        parent.addView(grid);
     }
 
-    /** Обратное преобразование к {@link #visualStyleChipIndex(int)}. */
-    private static int styleFromChipIndex(int index) {
+    /** Порядок карточек темы: Графит, Порцелан, Сакура, Киберпанк. */
+    private static int styleFromThemeIndex(int index) {
         switch (index) {
             case 1:  return Prefs.STYLE_CLASSIC_LIGHT;
             case 2:  return Prefs.STYLE_SAKURA_JADE;
@@ -10114,11 +10449,12 @@ public class MainActivity extends Activity implements AppRepository.Listener {
     }
 
     /**
-     * Экран работающих приложений в виде окон с реальным живым содержимым (Doxaiz 3.7):
-     * - БЕЗ кнопок «Открыть» / «Закрыть»: тап по окну открывает приложение,
-     *   зажатие и свайп окна вверх — закрывает и останавливает его;
-     * - ОЗУ перенесено ВНИЗ и красиво оформлено прямо над круглой кнопкой-мусоркой;
-     * - нажатие на мусорку каскадно закрывает ВСЕ работающие окна и останавливает фоновые процессы.
+     * Карточки активной фоновой и недавно открытой активности (Doxaiz 3.7):
+     * - тап открывает приложение, свайп вверх убирает только карточку из локального списка;
+     * - доступная ОЗУ показана внизу как текущий системный снимок;
+     * - корзина убирает незакреплённые карточки, останавливает управляемое медиа,
+     *   очищает доступные уведомления и отправляет запросы завершения только там,
+     *   где версия Android это разрешает. Ни один из этих шагов не подтверждает остановку процесса.
      */
     private void showBackgroundAppsModal() {
         final FrameLayout rootFrame = new FrameLayout(this);
@@ -10140,7 +10476,8 @@ public class MainActivity extends Activity implements AppRepository.Listener {
         hdr.setGravity(Gravity.CENTER_VERTICAL);
 
         final TextView title = new TextView(this);
-        title.setText(tabs.isEmpty() ? "Активные приложения" : ("Активные приложения • " + tabs.size()));
+        title.setText(tabs.isEmpty() ? "Недавние и фоновые приложения"
+                : ("Недавние и фоновые • " + tabs.size()));
         title.setTextColor(GlassTheme.TEXT_PRIMARY);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -10191,7 +10528,7 @@ public class MainActivity extends Activity implements AppRepository.Listener {
 
         if (tabs.isEmpty()) {
             TextView empty = new TextView(this);
-            empty.setText("Все приложения закрыты — память чиста");
+            empty.setText("Нет карточек недавних или фоновых приложений");
             empty.setTextColor(GlassTheme.TEXT_SECONDARY);
             empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
             empty.setGravity(Gravity.CENTER);
@@ -10199,7 +10536,7 @@ public class MainActivity extends Activity implements AppRepository.Listener {
             box.addView(empty);
         } else {
             TextView hint = new TextView(this);
-            hint.setText("Нажмите на окно, чтобы открыть • потяните вверх, чтобы закрыть");
+            hint.setText("Нажмите, чтобы открыть • потяните вверх, чтобы убрать карточку");
             hint.setTextColor(GlassTheme.TEXT_SECONDARY);
             hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
             hint.setPadding(0, dp(4), 0, dp(4));
@@ -10280,6 +10617,10 @@ public class MainActivity extends Activity implements AppRepository.Listener {
         dLp.rightMargin = dp(7);
         ramPill.addView(dot, dLp);
         ramPill.addView(ramPillText);
+        ramPill.setClickable(true);
+        ramPill.setFocusable(true);
+        ramPill.setContentDescription("Доступная ОЗУ и сведения об ограничениях очистки");
+        ramPill.setOnClickListener(v -> showMemoryCleanupInfo());
 
         LinearLayout.LayoutParams rpLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
@@ -10288,7 +10629,8 @@ public class MainActivity extends Activity implements AppRepository.Listener {
         bottomRow.addView(ramPill, rpLp);
 
         final FrameLayout trashBtn = new FrameLayout(this);
-        trashBtn.setContentDescription("Закрыть все приложения и очистить ОЗУ");
+        trashBtn.setContentDescription(
+                "Убрать карточки недавних и фоновых приложений, остановить медиа и запросить завершение фоновых процессов");
         trashBtn.setBackground(GlassTheme.makeGlassRect(
                 this, GlassTheme.SHADE_TILE_OFF, 0x4AFFFFFF, 29f, 1f
         ));
@@ -10411,11 +10753,6 @@ public class MainActivity extends Activity implements AppRepository.Listener {
                     animIdx++;
                 }
             }
-            for (ActiveWindowTab t : tabs) {
-                if (!lockedPkgs.contains(t.packageName)) {
-                    stopBackgroundPackage(t.packageName);
-                }
-            }
             DoxaizNotificationService.stopActiveMediaExcept(this, lockedPkgs);
             DoxaizNotificationService.clearAllClearableExcept(lockedPkgs);
             prefs.markAllRecentTabsClearedExcept(lockedPkgs);
@@ -10428,8 +10765,8 @@ public class MainActivity extends Activity implements AppRepository.Listener {
                 refreshDrawerMemory();
                 refreshDrawerBgPill();
                 if (allLocked) {
-                    Toast.makeText(this, "Все окна защищены замком (" + lockedVisibleFinal
-                            + ") • ОЗУ освежено", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, "Все карточки защищены замком (" + lockedVisibleFinal
+                            + ") • оставлены", Toast.LENGTH_SHORT).show();
                 } else {
                     Toast.makeText(this, res.message, Toast.LENGTH_SHORT).show();
                 }
@@ -10443,7 +10780,8 @@ public class MainActivity extends Activity implements AppRepository.Listener {
                     strip.removeView(rem);
                 }
                 int remCount = strip.getChildCount();
-                title.setText(remCount > 0 ? ("Активные приложения • " + remCount) : "Активные приложения");
+                title.setText(remCount > 0 ? ("Недавние и фоновые • " + remCount)
+                        : "Недавние и фоновые приложения");
                 if (remCount == 0) {
                     dismissModal();
                 }
@@ -10699,7 +11037,7 @@ public class MainActivity extends Activity implements AppRepository.Listener {
         tabHdr.addView(lockBtn, new LinearLayout.LayoutParams(dp(28), dp(28)));
         cardWrap.addView(tabHdr);
 
-        // Тело окна (БЕЗ кнопок «Открыть» / «Закрыть»: тап открывает, потянуть вверх — закрывает, удержание — замок!)
+        // Тап по телу открывает приложение; свайп вверх убирает карточку, удержание переключает замок.
         final LinearLayout windowBody = new LinearLayout(this);
         windowBody.setOrientation(LinearLayout.VERTICAL);
         windowBody.setPadding(dp(12), dp(12), dp(12), dp(12));
@@ -10847,10 +11185,10 @@ public class MainActivity extends Activity implements AppRepository.Listener {
             ));
         }
 
-        // Жесты окна:
-        // - Простое нажатие (тап) → сразу открывает приложение;
-        // - Зажать и потянуть вверх → плавно улетает вверх и закрывает приложение;
-        // - Долгое удержание без свайпа → системная карточка «О приложении» (принудительная остановка).
+        // Жесты карточки:
+        // - тап открывает приложение;
+        // - свайп вверх убирает карточку из локального списка (Android может оставить процесс);
+        // - долгое удержание переключает защиту карточки от корзины.
         final float[] touchStart = new float[2];
         final long[] touchDownMs = new long[1];
         final boolean[] swipingUp = new boolean[]{false};
@@ -10971,7 +11309,7 @@ public class MainActivity extends Activity implements AppRepository.Listener {
                                       final LinearLayout strip,
                                       final TextView ramLine,
                                       final TextView headerTitle) {
-        stopBackgroundPackage(tab.packageName);
+        requestBackgroundProcessStop(tab.packageName);
         DoxaizNotificationService.stopMediaForPackage(this, tab.packageName);
         DoxaizNotificationService.dismissPackageNotifications(tab.packageName);
         prefs.markRecentPackageDismissed(tab.packageName);
@@ -10992,9 +11330,10 @@ public class MainActivity extends Activity implements AppRepository.Listener {
                     refreshDrawerBgPill();
                     int left = strip.getChildCount();
                     if (headerTitle != null) {
-                        headerTitle.setText(left > 0 ? ("Активные приложения • " + left) : "Активные приложения");
+                        headerTitle.setText(left > 0 ? ("Недавние и фоновые • " + left)
+                                : "Недавние и фоновые приложения");
                     }
-                    Toast.makeText(this, "Приложение «" + tab.appLabel + "» закрыто", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, "Карточка «" + tab.appLabel + "» убрана из списка Недавних", Toast.LENGTH_SHORT).show();
                     if (left == 0) {
                         dismissModal();
                     }
@@ -11002,12 +11341,13 @@ public class MainActivity extends Activity implements AppRepository.Listener {
                 .start();
     }
 
-    private void stopBackgroundPackage(String pkg) {
+    private void requestBackgroundProcessStop(String pkg) {
+        // Android 14+ (this app targets API 34) ignores requests to stop other apps.
+        // Do not send futile calls; per-app force-stop remains a user action in Settings.
+        if (!MemoryHelper.canRequestOtherAppBackgroundStop(Build.VERSION.SDK_INT)) return;
         try {
             ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
-            if (am != null) {
-                am.killBackgroundProcesses(pkg);
-            }
+            if (am != null) am.killBackgroundProcesses(pkg);
         } catch (Throwable ignored) {
         }
     }
@@ -11044,7 +11384,12 @@ public class MainActivity extends Activity implements AppRepository.Listener {
         String currentDnsLine = (dnsSt != null && !dnsSt.dnsSummary.isEmpty())
                 ? ("Текущее состояние: " + dnsSt.dnsSummary + "\n\n") : "";
         TextView sub = new TextView(this);
-        sub.setText(currentDnsLine + "Выберите сервер — адрес скопируется в буфер, и откроются настройки сети. Вставьте его в пункт «Частный DNS» (ускоряет открытие сайтов без сторонних приложений).");
+        // Что здесь происходит на самом деле: копирование адреса и переход в
+        // системные настройки. Ни замеров задержки, ни сравнения провайдеров
+        // лаунчер не делает, поэтому текст описывает действие и свойство
+        // протокола, а не обещает скорость. Прежняя формулировка «ускоряет
+        // открытие сайтов» не была ничем подтверждена (§60, F-26).
+        sub.setText(currentDnsLine + "Выберите сервер — адрес скопируется в буфер, и откроются настройки сети. Вставьте его в пункт «Частный DNS»: запросы к серверу пойдут по шифрованному каналу (DNS-over-TLS). Скорость зависит от вашего канала и географии, лаунчер её не измеряет.");
         sub.setTextColor(theme.textSecondary);
         sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
@@ -11058,12 +11403,17 @@ public class MainActivity extends Activity implements AppRepository.Listener {
         div.setBackgroundColor(theme.dividerColor);
         box.addView(div, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
 
+        // Подписи описывают то, что провайдер делает, а не то, насколько он
+        // быстрый: порядок и задержку лаунчер не измеряет, поэтому «быстрый»,
+        // «минимальная задержка» и «быстрый отклик» были заявлением без данных
+        // (§60, F-26). Фильтрация у AdGuard и Quad9 — свойство самих сервисов,
+        // оно остаётся.
         String[][] providers = new String[][]{
-                {"Google DNS (быстрый и стабильный)", "dns.google"},
-                {"Cloudflare 1.1.1.1 (минимальная задержка)", "one.one.one.one"},
-                {"Яндекс DNS (быстрый отклик в РФ)", "common.dot.dns.yandex.net"},
-                {"AdGuard DNS (без рекламных доменов)", "dns.adguard-dns.com"},
-                {"Quad9 DNS (защита от вредоносных доменов)", "dns.quad9.net"}
+                {"Google DNS (публичный резолвер Google)", "dns.google"},
+                {"Cloudflare 1.1.1.1 (публичный резолвер Cloudflare)", "one.one.one.one"},
+                {"Яндекс DNS (резолвер Яндекса, узлы в РФ)", "common.dot.dns.yandex.net"},
+                {"AdGuard DNS (фильтрует рекламные домены)", "dns.adguard-dns.com"},
+                {"Quad9 DNS (блокирует вредоносные домены)", "dns.quad9.net"}
         };
         for (final String[] p : providers) {
             addModalAction(box, p[0] + "\n" + p[1], theme.textPrimary, () -> {

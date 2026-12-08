@@ -7,6 +7,7 @@ import android.os.Process;
 import android.os.StatFs;
 import android.text.format.Formatter;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -133,15 +134,18 @@ public final class MemoryHelper {
     }
 
     public static final class BoostResult {
-        public final long freedBytes;
         public final long ramFreeAfter;
-        public final int cleanedCount;
+        /** Number of calls that returned without throwing; Android does not confirm process termination. */
+        public final int requestedCount;
+        /** True when Android 14+ prevents this target-34 launcher from stopping other apps. */
+        public final boolean blockedByPlatform;
         public final String message;
 
-        public BoostResult(long freedBytes, long ramFreeAfter, int cleanedCount, String message) {
-            this.freedBytes = freedBytes;
+        public BoostResult(long ramFreeAfter, int requestedCount,
+                           boolean blockedByPlatform, String message) {
             this.ramFreeAfter = ramFreeAfter;
-            this.cleanedCount = cleanedCount;
+            this.requestedCount = requestedCount;
+            this.blockedByPlatform = blockedByPlatform;
             this.message = message;
         }
     }
@@ -151,24 +155,24 @@ public final class MemoryHelper {
     }
 
     /**
-     * Честная быстрая очистка фоновых кэш-процессов ОЗУ (без root и без трогания самого Doxaiz,
-     * критичных системных служб и закреплённых пользователем приложений из lockedPackages).
-     */
-    /**
-     * Быстрая очистка ОЗУ.
-     *
-     * Вызывается по нажатию кнопки/мусорки, то есть на UI-потоке. Внутри — опрос
-     * ActivityManager и killBackgroundProcesses() для каждого найденного пакета: это
-     * сотни Binder-вызовов подряд, которые раньше блокировали кадр закрытия диалога
-     * (заметный «залип» кнопки на устройствах с большим числом приложений).
-     * Теперь работа уходит в фоновый поток, UI получает результат через Handler.
+     * Best-effort requests to terminate background processes on Android versions
+     * that permit it. Android 14+ with target SDK 34 blocks stopping other apps;
+     * this method then reports only the current available-RAM snapshot.
      */
     public interface BoostCallback {
         void onBoostFinished(BoostResult result);
     }
 
-    private static final android.os.Handler BOOST_MAIN =
-            new android.os.Handler(android.os.Looper.getMainLooper());
+    /** Initialized only for async calls, so pure policy tests do not load Android's Handler stub. */
+    private static final class MainThreadHandler {
+        static final android.os.Handler INSTANCE =
+                new android.os.Handler(android.os.Looper.getMainLooper());
+    }
+
+    private static void postBoostResult(BoostCallback callback, BoostResult result) {
+        if (callback == null) return;
+        MainThreadHandler.INSTANCE.post(() -> callback.onBoostFinished(result));
+    }
 
     public static void boostRamAsync(
             final Context context,
@@ -177,46 +181,60 @@ public final class MemoryHelper {
             final BoostCallback callback
     ) {
         if (context == null) {
-            if (callback != null) callback.onBoostFinished(new BoostResult(0L, 0L, 0, "ОЗУ оптимизировано"));
+            postBoostResult(callback, new BoostResult(0L, 0, false,
+                    "Не удалось получить контекст для очистки ОЗУ"));
             return;
         }
-        final Context appCtx = context.getApplicationContext() != null
-                ? context.getApplicationContext() : context;
+        final Context applicationContext = context.getApplicationContext();
+        final Context appCtx = applicationContext != null ? applicationContext : context;
+        // Make immutable call-time snapshots: repository reloads must not mutate
+        // the inputs while the worker traverses them.
+        final List<AppEntry> appSnapshot = installedApps == null
+                ? null : new ArrayList<>(installedApps);
+        final Set<String> lockedSnapshot = lockedPackages == null
+                ? null : new HashSet<>(lockedPackages);
         Thread worker = new Thread(() -> {
+            try {
+                // Process.setThreadPriority affects the calling thread. Keep it
+                // inside run(); calling it before start() lowers the UI thread.
+                Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
+            } catch (Throwable ignored) {
+            }
             final BoostResult result;
             try {
-                result = boostRam(appCtx, installedApps, lockedPackages);
+                result = boostRam(appCtx, appSnapshot, lockedSnapshot);
             } catch (Throwable ignored) {
-                if (callback != null) {
-                    BOOST_MAIN.post(() -> callback.onBoostFinished(
-                            new BoostResult(0L, 0L, 0, "ОЗУ оптимизировано")));
-                }
+                postBoostResult(callback, new BoostResult(0L, 0, false,
+                        "Не удалось выполнить очистку ОЗУ"));
                 return;
             }
-            if (callback != null) {
-                BOOST_MAIN.post(() -> callback.onBoostFinished(result));
-            }
+            postBoostResult(callback, result);
         }, "doxaiz-ram-boost");
         worker.setDaemon(true);
-        try {
-            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
-        } catch (Throwable ignored) {
-        }
         worker.start();
     }
 
     public static BoostResult boostRam(Context context, List<AppEntry> installedApps, Set<String> lockedPackages) {
         if (context == null) {
-            return new BoostResult(0L, 0L, 0, "ОЗУ оптимизировано");
+            return new BoostResult(0L, 0, false,
+                    "Не удалось получить контекст для очистки ОЗУ");
         }
         ActivityManager am = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
         if (am == null) {
-            return new BoostResult(0L, 0L, 0, "ОЗУ оптимизировано");
+            return new BoostResult(0L, 0, false,
+                    "Диспетчер памяти Android недоступен");
         }
 
-        ActivityManager.MemoryInfo before = new ActivityManager.MemoryInfo();
-        am.getMemoryInfo(before);
-        long freeBefore = Math.max(0L, before.availMem);
+        // Apps targeting API 34 cannot terminate other apps' background processes
+        // on Android 14+. Do not make futile calls or imply that this is a RAM cleaner.
+        boolean blockedByPlatform = !canRequestOtherAppBackgroundStop(
+                android.os.Build.VERSION.SDK_INT);
+        if (blockedByPlatform) {
+            long freeAfter = readAvailableRam(am);
+            int lockedCount = (lockedPackages != null) ? lockedPackages.size() : 0;
+            String msg = formatBoostMessage(fmt(context, freeAfter), 0, true, lockedCount);
+            return new BoostResult(freeAfter, 0, true, msg);
+        }
 
         String selfPkg = context.getPackageName();
         Set<String> targets = new HashSet<>();
@@ -243,7 +261,7 @@ public final class MemoryHelper {
             }
         } catch (Throwable ignored) {
         }
-        // 2) Сторонние пользовательские приложения (Android сам бережно остановит только неактивный фон)
+        // 2) User apps; on Android versions where allowed, request termination of background processes.
         if (installedApps != null) {
             for (AppEntry e : installedApps) {
                 if (e != null && !e.isSystemApp && isSafeToTrimPackage(e.packageName, selfPkg, lockedPackages)) {
@@ -267,23 +285,29 @@ public final class MemoryHelper {
             }
         }
 
-        int cleaned = 0;
+        int requested = 0;
         for (String pkg : targets) {
             try {
                 am.killBackgroundProcesses(pkg);
-                cleaned++;
+                requested++;
             } catch (Throwable ignored) {
             }
         }
 
-        ActivityManager.MemoryInfo after = new ActivityManager.MemoryInfo();
-        am.getMemoryInfo(after);
-        long freeAfter = Math.max(0L, after.availMem);
-        long freed = Math.max(0L, freeAfter - freeBefore);
-
+        long freeAfter = readAvailableRam(am);
         int lockedCount = (lockedPackages != null) ? lockedPackages.size() : 0;
-        String msg = formatBoostMessage(freed, fmt(context, freeAfter), cleaned, lockedCount);
-        return new BoostResult(freed, freeAfter, cleaned, msg);
+        String msg = formatBoostMessage(fmt(context, freeAfter), requested, false, lockedCount);
+        return new BoostResult(freeAfter, requested, false, msg);
+    }
+
+    private static long readAvailableRam(ActivityManager am) {
+        ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
+        am.getMemoryInfo(info);
+        return clampFreeToTotal(info.availMem, info.totalMem);
+    }
+
+    static boolean canRequestOtherAppBackgroundStop(int sdkInt) {
+        return sdkInt < android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE;
     }
 
     static boolean isSafeToTrimPackage(String pkg, String selfPkg) {
@@ -314,19 +338,18 @@ public final class MemoryHelper {
         return true;
     }
 
-    static String formatBoostMessage(long freedBytes, String freeAfterStr, int cleanedCount) {
-        return formatBoostMessage(freedBytes, freeAfterStr, cleanedCount, 0);
-    }
-
-    static String formatBoostMessage(long freedBytes, String freeAfterStr, int cleanedCount, int lockedCount) {
+    static String formatBoostMessage(String freeAfterStr, int requestedCount,
+                                     boolean blockedByPlatform, int lockedCount) {
         String base;
-        if (freedBytes >= 1024L * 1024L) {
-            long mb = Math.round(freedBytes / (1024.0 * 1024.0));
-            base = "Освобождено +" + mb + " МБ • Свободно ОЗУ: " + freeAfterStr;
-        } else if (cleanedCount > 0) {
-            base = "Фоновые процессы очищены (" + cleanedCount + ") • Свободно: " + freeAfterStr;
+        if (blockedByPlatform) {
+            base = "Android 14+: завершение чужих фоновых процессов запрещено"
+                    + " • Доступно ОЗУ: " + freeAfterStr;
+        } else if (requestedCount > 0) {
+            base = "Запросы завершения отправлены: " + requestedCount
+                    + " • Доступно ОЗУ: " + freeAfterStr;
         } else {
-            base = "Память уже чиста • Свободно ОЗУ: " + freeAfterStr;
+            base = "Процессы для запроса не найдены"
+                    + " • Доступно ОЗУ: " + freeAfterStr;
         }
         if (lockedCount > 0) {
             return base + " • Защищено: " + lockedCount;

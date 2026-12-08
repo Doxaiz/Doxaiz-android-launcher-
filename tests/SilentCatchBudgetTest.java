@@ -41,7 +41,10 @@ public final class SilentCatchBudgetTest {
             {"QuickShadeHelper.java", 75},
             {"MainActivity.java", 27},
             {"DoxaizNotificationService.java", 20},
-            {"AppRepository.java", 18},
+            // §75: семь точек отрепозиторного уровня и мёртвые тапы теперь
+            // журналируются (bgQueue, registerCallback, profiles, activityList,
+            // launch, openAppInfo, launchShortcut) — 18 стало 11.
+            {"AppRepository.java", 11},
             {"NetworkQualityHelper.java", 18},
             {"DoxaizLockService.java", 12},
             {"Prefs.java", 10},
@@ -58,7 +61,11 @@ public final class SilentCatchBudgetTest {
             {"LayoutImporter.java", 3},
             {"AnimeBackdropView.java", 2},
             {"AnimeParticlesView.java", 2},
-            {"BackupHelper.java", 2},
+            // Было 2, фактически 1 — и так уже в базовом коммите 95f38b8, а не
+            // после правок ветки. Тест сам печатает БЮДЖЕТ_МОЖНО_ПОНИЗИТЬ и
+            // объясняет почему: незакрытый запас со временем превращается в
+            // разрешение добавить новый немый catch.
+            {"BackupHelper.java", 1},
             {"BatteryInfoHelper.java", 2},
             {"DesktopModel.java", 2},
             {"SafeModeActivity.java", 2},
@@ -69,8 +76,15 @@ public final class SilentCatchBudgetTest {
             {"VectorGlyphs.java", 1},
     };
 
-    /** Общий потолок: сегодня 270, расти не должен. */
-    private static final int TOTAL_BUDGET = 268;
+    /**
+     * Общий потолок. Ровно равен сумме бюджетов по файлам и фактическому
+     * количеству — запаса нет ни там, ни там, поэтому новый немый catch
+     * упрётся и в свой файл, и в потолок.
+     *
+     * <p>Ранее: потолок 268 при фактических 267 (§63); затем конвертация семи
+     * точек AppRepository в журналируемые (§75) — факт 260.
+     */
+    private static final int TOTAL_BUDGET = 260;
 
     private static int n;
 

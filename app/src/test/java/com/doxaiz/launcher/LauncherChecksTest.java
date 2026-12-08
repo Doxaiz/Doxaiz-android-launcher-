@@ -131,11 +131,31 @@ public class LauncherChecksTest {
 
     @Test
     public void recentsCacheIsSafe() {
-        // Панель «Активные приложения» открывается двумя жестами и кликом по ОЗУ,
+        // Панель недавних и фоновых карточек открывается жестами и кликом по ОЗУ,
         // и на каждый вызов разбирался JSON до 200 записей «скрытых из Недавних».
         // Тест доказывает счётчиком чтений, что разбор стал однократным, и что
         // правила отбора при этом не изменились.
         run("RecentsCacheTest", () -> RecentsCacheTest.main(new String[0]));
+    }
+
+    @Test
+    public void memoryCleanupIsHonestAndSafe() {
+        run("MemoryHelperTests", () -> MemoryHelperTests.main(new String[0]));
+    }
+
+    @Test
+    public void drawerListPaletteInvalidatesAcrossThemes() {
+        run("DrawerListAppearanceTests", () -> DrawerListAppearanceTests.main(new String[0]));
+    }
+
+    @Test
+    public void privateDnsWordingClaimsOnlyWhatCodeDoes() {
+        run("UiClaimBudgetTest", () -> UiClaimBudgetTest.main(new String[0]));
+    }
+
+    @Test
+    public void cleanupWordingSeparatesRequestFromResult() {
+        run("CleanupWordingTests", () -> CleanupWordingTests.main(new String[0]));
     }
 
     @Test
@@ -150,6 +170,49 @@ public class LauncherChecksTest {
                 null, 0L, "com.a", null, true, true, 0, 0L);
         System.out.println("APP_ENTRY_КЛЮЧ_В_JVM=" + probe.key
                 + " packageName=" + (probe.packageName == null ? "<null>" : "'" + probe.packageName + "'"));
+    }
+
+    @Test
+    public void dependencyBudgetHolds() {
+        // §78: в рантайме у приложения одна библиотека (profileinstaller).
+        // Этот тест падает, когда кто-то «на минутку» добавляет стороннюю
+        // зависимость без записи в аудите.
+        run("DependencyBudgetTest", () -> DependencyBudgetTest.main(new String[0]));
+    }
+
+    @Test
+    public void wrapperDownloadIsPinned() {
+        // §79: distributionSha256Sum + wrapper JAR по официальному checksum
+        // Gradle — защита сборки от подмены дистрибутива (CWE-494).
+        run("WrapperPinningTest", () -> WrapperPinningTest.main(new String[0]));
+    }
+
+    @Test
+    public void workflowsStayPinnedAndReadOnly() {
+        // §79: гигиена GitHub Actions (tj-actions/changed-files): экшны по
+        // мажорным тегам/SHA, токен read-only, у каждого job таймаут.
+        run("WorkflowHygieneTest", () -> WorkflowHygieneTest.main(new String[0]));
+    }
+
+    @Test
+    public void treeCarriesNoKeysOrTokens() {
+        // §79: «релизный ключ вне репозитория» проверяется машиной:
+        // ни одного .jks/.keystore/.pem, ни одной сигнатуры токена.
+        run("SecretsFreeTreeTest", () -> SecretsFreeTreeTest.main(new String[0]));
+    }
+
+    @Test
+    public void manifestContractHolds() {
+        // §79: HOME-контракт MainActivity, exported/permission, никакого
+        // android.permission.INTERNET, usesCleartextTraffic=false.
+        run("ManifestContractTest", () -> ManifestContractTest.main(new String[0]));
+    }
+
+    @Test
+    public void releaseVersionStaysConsistent() {
+        // §79: versionName/versionCode в app/build.gradle == RELEASE_VERSION
+        // в ci.yml == упоминание в RELEASE_NOTES.md.
+        run("ReleaseVersionConsistencyTest", () -> ReleaseVersionConsistencyTest.main(new String[0]));
     }
 
     @Test

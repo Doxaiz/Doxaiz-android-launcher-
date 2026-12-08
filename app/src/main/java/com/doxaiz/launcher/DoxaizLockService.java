@@ -30,8 +30,9 @@ import java.util.Locale;
  * Лёгкая служба Doxaiz (работает полностью офлайн, без передачи и хранения данных):
  * 1. Отображает нижнюю панель ОЗУ прямо над круглой кнопкой-мусоркой
  *    ТОЛЬКО когда открыто системное меню недавних приложений (Recents / Overview).
- * 2. По нажатию мусорки нажимает системную команду «Очистить всё» в Recents,
- *    ставит на паузу фоновое медиа, очищает уведомления и останавливает фоновые процессы.
+ * 2. По нажатию мусорки запрашивает у Recents удаление карточек (только если нет закреплённых),
+ *    останавливает управляемое медиа, очищает доступные уведомления и отправляет запросы
+ *    завершения процессов только там, где Android это разрешает. Ответ не подтверждает остановку.
  * 3. Выполняет нативную блокировку экрана двойным касанием (Android 9+).
  */
 public final class DoxaizLockService extends AccessibilityService {
@@ -139,6 +140,19 @@ public final class DoxaizLockService extends AccessibilityService {
         DoxaizLockService svc = instance;
         if (svc == null) return false;
         return svc.performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
+    }
+
+    /**
+     * Открывает именно системные быстрые настройки Android. Это безопасный путь
+     * для плиток Wi-Fi/мобильной сети/Bluetooth/режима полёта/геолокации, которые
+     * обычный APK не может напрямую переключать на Android 14. Если служба
+     * специальных возможностей выключена, вызывающий код использует отдельный
+     * системный экран как fallback.
+     */
+    public static boolean expandQuickSettings() {
+        DoxaizLockService svc = instance;
+        if (svc == null) return false;
+        return svc.performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS);
     }
 
     public static boolean previewRamOverlay() {
@@ -419,18 +433,16 @@ public final class DoxaizLockService extends AccessibilityService {
         Prefs svcPrefs = new Prefs(this);
         java.util.Set<String> lockedPkgs = svcPrefs.getLockedRecentsPackages();
 
-        // 1. Если нет закреплённых замком приложений — нажимаем системную команду «Очистить всё»,
-        //    чтобы Android физически закрыл все карточки. Если есть закреплённые — бережно
-        //    чистим только незакреплённые, чтобы не закрыть защищённые программы.
+        // 1. Без замков пробуем системную команду Recents «Очистить всё». При замках
+        //    не запускаем её; markAllRecentTabsClearedExcept ниже скрывает записи только в Doxaiz.
         final boolean systemCleared = lockedPkgs.isEmpty() && tryClickSystemClearAll();
 
-        // 2. Останавливаем незакреплённый плеер, чистим незакреплённые уведомления и фоновые процессы.
+        // 2. Останавливаем управляемое медиа и чистим доступные уведомления; остановка процессов — только системный запрос.
         DoxaizNotificationService.stopActiveMediaExcept(this, lockedPkgs);
         DoxaizNotificationService.clearAllClearableExcept(lockedPkgs);
         svcPrefs.markAllRecentTabsClearedExcept(lockedPkgs);
 
-        // 3. Возвращаемся на чистый рабочий стол и прячем оверлей сразу: очистка
-        // ОЗУ идёт в фоне и не должна задерживать выход из «Недавних».
+        // 3. Убираем оверлей сразу: системные запросы памяти идут в фоне и не должны задерживать выход из «Недавних».
         handler.postDelayed(() -> {
             hideOverlay();
             if (!systemCleared) {
@@ -441,24 +453,49 @@ public final class DoxaizLockService extends AccessibilityService {
             }
         }, 420L);
 
-        // 4. Сама очистка ОЗУ — в фоне. boostRam() опрашивает ActivityManager и
-        // вызывает killBackgroundProcesses() для каждого пакета: это сотни
-        // Binder-вызовов. Раньше они выполнялись прямо здесь, в потоке
-        // AccessibilityService, и кнопка корзины «залипала» на устройствах с
-        // большим числом приложений (а служба специальных возможностей обязана
-        // отвечать быстро, иначе система начинает её ограничивать).
+        // 4. Запросы и снимок доступной ОЗУ выполняются в фоне. На Android 14+
+        // запросы завершения чужих процессов не отправляются; на более ранних
+        // версиях вызов ActivityManager не подтверждает фактическое завершение.
+        // Сотни Binder-вызовов не должны задерживать AccessibilityService.
         MemoryHelper.boostRamAsync(this, null, lockedPkgs, result -> {
             updateOverlayNumbers();
             try {
-                Toast.makeText(getApplicationContext(), result.message, Toast.LENGTH_SHORT).show();
+                String recentsStatus = recentsCleanupStatus(systemCleared);
+                Toast.makeText(getApplicationContext(), recentsStatus + " " + result.message,
+                        Toast.LENGTH_LONG).show();
             } catch (Throwable ignored) {
             }
         });
     }
 
     /**
-     * Ищет системную кнопку «Очистить всё» в активном окне Recents и нажимает её,
-     * чтобы полностью закрыть все работающие задачи системы.
+     * Формулировка статуса очистки Recents для тоста.
+     *
+     * <p>Разделение принципиальное. {@code systemCleared} означает, что
+     * системная кнопка «Очистить всё» была найдена и нажата, — это успешный
+     * <em>вызов команды</em>, а не подтверждение, что карточки убраны или
+     * процессы остановлены. Поэтому в этой ветке написано «отправлена», а не
+     * «очищено».
+     *
+     * <p>Во второй ветке системная команда не вызывалась вовсе: либо есть
+     * закреплённые карточки (тогда «Очистить всё» нажата не была намеренно),
+     * либо кнопка не найдена. Записи при этом скрыты локально —
+     * {@code markAllRecentTabsClearedExcept} прячет их только в Doxaiz, и
+     * пользователь должен это понимать.
+     *
+     * <p>Метод статический и без Android, чтобы формулировки были закреплены
+     * JVM-тестом ({@code CleanupWordingTests}): прежняя версия строила строку
+     * прямо в callback, и проверить её можно было только на устройстве.
+     */
+    static String recentsCleanupStatus(boolean systemCleared) {
+        return systemCleared
+                ? "Команда очистки Recents отправлена."
+                : "Очистка Recents не подтверждена; записи скрыты только в Doxaiz.";
+    }
+
+    /**
+     * Ищет системную кнопку «Очистить всё» в активном окне Recents и просит
+     * системный интерфейс убрать карточки. Это не подтверждает завершение процессов.
      */
     private boolean tryClickSystemClearAll() {
         AccessibilityNodeInfo root = null;
@@ -749,8 +786,9 @@ public final class DoxaizLockService extends AccessibilityService {
         // 4) Круглая кнопка-мусорка 58dp внизу по центру
         int btnPx = GlassTheme.dp(this, 58);
         cleanBtnCircle = new FrameLayout(this);
-        cleanBtnCircle.setContentDescription("Очистить все приложения и ОЗУ");
-        // Плавающая кнопка «очистить ОЗУ» лежит поверх чужих окон: фон плотный,
+        cleanBtnCircle.setContentDescription(
+                "Очистить список недавних в Doxaiz, остановить управляемое медиа, удалить доступные уведомления и запросить завершение фоновых процессов");
+        // Плавающая кнопка очистки лежит поверх чужих окон: фон плотный,
         // иначе сквозь него просвечивает приложение под ней.
         cleanBtnCircle.setBackground(GlassTheme.makeGlassRect(
                 this, GlassTheme.SHADE_CARD, GlassTheme.borderOnElevatedSurface(), 29f, 1f

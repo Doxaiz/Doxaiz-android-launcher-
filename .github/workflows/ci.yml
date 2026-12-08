@@ -19,6 +19,29 @@ on:
       - 'arena/**'
   pull_request:
   workflow_dispatch:
+    inputs:
+      f05_probe:
+        description: "F-05: пять холодных стартов и стабильность состава рабочего стола (диагностика, не гейт)"
+        required: false
+        type: boolean
+        default: false
+      monkey_events:
+        description: "Обезьянье тестирование: сколько событий отправить приложению (0 — выключено; для релизной проверки рекомендуют 1000+)"
+        required: false
+        type: number
+        default: 0
+      monkey_seed:
+        description: "Seed обезьяны — тот же seed и тот же лимит событий воспроизводят последовательность при разборе падения"
+        required: false
+        type: string
+        default: '42'
+
+# Принцип наименьших прав: по умолчанию у GITHUB_TOKEN только чтение репозитория.
+# Запись нужна одной job — «Сборка debug-APK» (публикация APK в релиз); она
+# объявляет contents: write у себя. Это гарантирует, что тесты, Lint и эмулятор
+# работают с read-only токеном независимо от настроек репозитория.
+permissions:
+  contents: read
 
 # Группа включает тип события: прогон pull_request и прогон push на main больше
 # не могут отменить друг друга. 18.11 два вливания подряд оставили main без
@@ -40,6 +63,14 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
+
+      # Дешёвый стенд до сборки: весь emulator-check.sh исполняется под
+      # заглушкой adb — ловит гибель «по set -u»/SIGPIPE до того, как её
+      # покажет эмуляторный job (§78.3). Не доказывает поведение Android,
+      # только целостность самого скрипта; второй проход (ONLY_CRASH_SCENARIO)
+      # здесь не гоняется.
+      - name: Проверка emulator-check.sh со заглушкой adb
+        run: bash .github/scripts/emulator-check-stubbed.sh
 
       - uses: actions/setup-java@v5
         with:
@@ -172,8 +203,9 @@ jobs:
       RELEASE_VERSION: '1.0.1'
       RELEASE_VERSION_CODE: '2'
     # Запись нужна только шагу публикации APK в релизе.
-    # По умолчанию GITHUB_TOKEN читает репозиторий и не может менять релизы.
-    # Публикация всё равно выполняется только для push/workflow_dispatch с main.
+    # На уровне файла у токена contents: read, поэтому право записывать
+    # заявляется явно именно здесь (§77). Публикация выполняется только для
+    # push/workflow_dispatch с main.
     permissions:
       contents: write
     steps:
@@ -397,6 +429,10 @@ jobs:
         env:
           APK_PATH: apk
           SKIP_CRASH_SCENARIO: '1'
+          # На push/PR вход пуст → '0'; зонд включается только вручную.
+          F05_PROBE: ${{ inputs.f05_probe && '1' || '0' }}
+          MONKEY_EVENTS: ${{ inputs.monkey_events }}
+          MONKEY_SEED: ${{ inputs.monkey_seed }}
 
       - name: Эмулятор — аварийный возврат на штатный лаунчер
         uses: reactivecircus/android-emulator-runner@v2
@@ -413,6 +449,27 @@ jobs:
         env:
           APK_PATH: apk
           ONLY_CRASH_SCENARIO: '1'
+
+      # Причину падения эмулятора видно не во всех окружениях, а аннотации
+      # видны через API, поэтому в отдельном шаге выводим её аннотацией.
+      - name: Причина падения эмулятора
+        if: failure()
+        run: |
+          python3 - <<'PYEOF'
+          import os
+          def ann(level, title, text):
+              text = ' '.join(str(text).split())[:900]
+              print("::%s title=%s::%s" % (level, title, text))
+          path = 'emulator-report/failures.txt'
+          if not os.path.exists(path):
+              ann('warning', 'эмулятор', 'emulator-report/failures.txt не создан — провал произошёл раньше последнего раздела скрипта; смотрите лог шага «Эмулятор — рабочий стол и каталог»')
+          else:
+              lines = [l.rstrip('\n') for l in open(path, encoding='utf-8', errors='replace') if l.strip()]
+              if not lines:
+                  ann('warning', 'эмулятор', 'failures.txt пуст — провал не записан скриптом; смотрите лог шага «Эмулятор — рабочий стол и каталог»')
+              for i, line in enumerate(lines, 1):
+                  ann('error', 'эмулятор failures.%d' % i, line)
+          PYEOF
 
       - name: Сохранить отчёты эмулятора
         if: always()

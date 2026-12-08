@@ -47,6 +47,7 @@ public final class RecentsCacheTest {
 
     public static void main(String[] args) throws Exception {
         recentVisibilityRule();
+        drawerPreferencesDefaultToUsableUi();
         appEntryKeysAreNotStubs();
         cacheLoadsOncePerInstance();
         dismissalUpdatesCacheWithoutReread();
@@ -77,6 +78,22 @@ public final class RecentsCacheTest {
         // optLong(pkg, 0L) подставлял 0, и это работало только потому, что
         // ts > 0 проверялось выше. Теперь связь записана явно и проверена.
         check(!Prefs.isRecentVisible(0L, 0L, 0L), "нулевой запуск не виден даже без свайпа");
+    }
+
+    private static void drawerPreferencesDefaultToUsableUi() {
+        CountingPrefs store = new CountingPrefs();
+        Prefs prefs = new Prefs(store);
+        check(prefs.isShowDrawerMemory(), "память в каталоге видна по умолчанию");
+        prefs.setShowDrawerMemory(false);
+        check(!prefs.isShowDrawerMemory(), "показ памяти можно выключить");
+        prefs.setShowDrawerMemory(true);
+        check(prefs.isShowDrawerMemory(), "показ памяти можно включить обратно");
+
+        check(prefs.getDrawerMode() == Prefs.DRAWER_GRID, "сетка остаётся исходным видом каталога");
+        prefs.setDrawerMode(Prefs.DRAWER_LIST);
+        check(prefs.getDrawerMode() == Prefs.DRAWER_LIST, "режим списка сохраняется");
+        prefs.setDrawerMode(99);
+        check(prefs.getDrawerMode() == Prefs.DRAWER_GRID, "неизвестный режим нормализуется в сетку");
     }
 
     /**
