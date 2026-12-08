@@ -86,3 +86,37 @@ Console включает **pre-launch report** автоматически — б
 3. 4–8 скриншотов телефона (можно снять на эмуляторе).
 4. 20–30 минут на форму Data safety по ответам из п. 4.
 5. Решение по `QUERY_ALL_PACKAGES` для Play: декларация (A) либо B/C.
+
+## Постоянная подпись релиза на GitHub (секрет для CI)
+
+Зачем: APK в релизе GitHub сейчас подписан debug-ключом, который в каждом
+прогоне CI новый, — версия не обновляется поверх предыдущей. Это не «подпись
+магазина» (Play подписывает своим ключом), а обычная подпись APK при боковой
+установке; она же делает обновление поверх возможным.
+
+Что делает CI (job «Сборка debug-APK», шаг «Подписать APK постоянным ключом»):
+если в репозитории заданы секреты `DOXAIZ_KEYSTORE_B64`, `DOXAIZ_KEYSTORE_PASSWORD`,
+`DOXAIZ_KEY_ALIAS` (и опционально `DOXAIZ_KEY_PASSWORD`), APK переподписывается
+постоянным ключом ДО загрузки артефакта и публикации; `apk-sha256.txt`
+пересчитывается для подписанного файла. Секрета нет — поведение прежнее
+(debug-подпись) и в прогоне видно `::warning title=подпись::`.
+Канон поведения apksigner — [Android Developers, apksigner](https://developer.android.com/tools/apksigner): подпись становится недействительной при любой дальнейшей правке APK, поэтому переподписывание выполняется сразу после сборки.
+
+Как задать (один раз, владелец):
+
+1. Сгенерировать ключ:
+   `keytool -genkeypair -v -keystore doxaiz-release.jks -alias doxaiz-release -keyalg RSA -keysize 4096 -validity 10000 -storetype JKS`
+   (ключ хранить вне репозитория, как upload key для Play; можно — тот же файл
+   или отдельный).
+2. В репозитории: Settings → Secrets and variables → Actions → New repository secret:
+   - `DOXAIZ_KEYSTORE_B64` — вывод `base64 -w0 doxaiz-release.jks`;
+   - `DOXAIZ_KEYSTORE_PASSWORD` — пароль хранилища;
+   - `DOXAIZ_KEY_ALIAS` — `doxaiz-release`;
+   - `DOXAIZ_KEY_PASSWORD` — пароль ключа (если отличается от пароля хранилища).
+3. Слить любой коммит в `main` (или Actions → Android CI → Run workflow на
+   `main`) и в логе шага увидеть `apksigner verify --verbose` без ошибок;
+   версия из релиза затем обновляется поверх старой установки.
+4. Ключ **не вносится в репозиторий ни разу**; `SecretsFreeTreeTest` это проверит.
+   Утечка ключа = публикация вне контроля — при подозрении ключ немедленно
+   меняется на новый (`keytool -genkeypair ... -storetype JKS` с новым alias/файлом)
+   и секреты обновляются.

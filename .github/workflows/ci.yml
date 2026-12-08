@@ -245,6 +245,44 @@ jobs:
           echo "--- sha256 ---"
           sha256sum "$APK" | tee apk-sha256.txt
 
+      # Подпись публикуемого APK. По умолчанию он подписан debug-ключом AGP,
+      # который в каждом прогоне новый: версия из релиза v1.0.1 не обновляется
+      # поверх предыдущей, только переустановкой. Если в репозитории заданы
+      # секреты DOXAIZ_KEYSTORE_B64 / DOXAIZ_KEYSTORE_PASSWORD / DOXAIZ_KEY_ALIAS
+      # (и опционально DOXAIZ_KEY_PASSWORD; по умолчанию берётся пароль хранилища),
+      # APK переподписывается постоянным ключом ДО любого использования
+      # apk-sha256.txt и до загрузки артефакта. Секрета нет — поведение прежнее,
+      # ::warning это честно фиксирует.
+      - name: Подписать APK постоянным ключом (если задан секрет)
+        env:
+          KEYSTORE_B64: ${{ secrets.DOXAIZ_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.DOXAIZ_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.DOXAIZ_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.DOXAIZ_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KEYSTORE_B64:-}" ]; then
+            echo "::warning title=подпись::секрет DOXAIZ_KEYSTORE_B64 не задан — публикуется debug-подпись как раньше; версия из релиза не обновляется поверх без постоянного ключа"
+            exit 0
+          fi
+          [ -n "${KEYSTORE_PASSWORD:-}" ] || { echo "::error title=подпись::DOXAIZ_KEYSTORE_PASSWORD не задан, а DOXAIZ_KEYSTORE_B64 задан"; exit 1; }
+          [ -n "${KEY_ALIAS:-}" ] || { echo "::error title=подпись::DOXAIZ_KEY_ALIAS не задан, а DOXAIZ_KEYSTORE_B64 задан"; exit 1; }
+          KEY_PASSWORD="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+          SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          BUILD_TOOLS="$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)"
+          APK="$(find app/build/outputs/apk/debug -name '*.apk' | head -1)"
+          [ -f "$APK" ] || { echo "::error title=подпись::APK не найден"; exit 1; }
+          KS="$RUNNER_TEMP/doxaiz-release.jks"
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$KS" || { rm -f "$KS"; echo "::error title=подпись::DOXAIZ_KEYSTORE_B64 не декодируется как base64"; exit 1; }
+          "$BUILD_TOOLS/apksigner" sign --ks "$KS" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass "pass:$KEYSTORE_PASSWORD" --key-pass "pass:$KEY_PASSWORD" \
+            --out "$APK.signed" "$APK" || { rm -f "$KS" "$APK.signed"; echo "::error title=подпись::apksigner не смог подписать — проверьте ключ, пароль и алиас"; exit 1; }
+          rm -f "$KS"
+          mv "$APK.signed" "$APK"
+          echo "--- подпись ---"
+          "$BUILD_TOOLS/apksigner" verify --verbose "$APK" | head -12
+          sha256sum "$APK" | tee apk-sha256.txt
+
       # F-20: сборка с включённым R8 проверяется отдельно. Если keep-правила
       # неполные, падает именно этот шаг, а не релиз у пользователя.
       - name: Сборка release с R8 (без подписи)
