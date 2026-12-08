@@ -337,7 +337,10 @@ MONKEY_EVENTS=5000 MONKEY_SEED=42 bash .github/scripts/emulator-check.sh
 событий (касания, motion, системные клавиши), seed фиксирует последовательность
 для воспроизведения падения, все падения, а не только первое, собираются в
 `emulator-report/monkey.txt` и считаются провалом проверки. Без переменной
-поведение CI не меняется. Подробности — [`AUDIT.md`](docs/maintenance/AUDIT.md) §78.
+поведение CI не меняется. На вкладке Actions можно запустить «Android CI»
+вручную с вводом `monkey_events` (0 — выключено) и `monkey_seed`; то же для
+`f05_probe` (пять холодных стартов и стабильность состава рабочего стола —
+диагностика, не гейт). Подробности — [`AUDIT.md`](docs/maintenance/AUDIT.md) §78.
 
 GitHub Actions (`.github/workflows/ci.yml`) дополнительно собирает APK и запускает его на эмуляторе Android 14, а состав сохранённой раскладки разбирает по цифрам: «элементов N, страниц M, built=true». Пустой стол при живых приложениях и отсутствие признака построенной раскладки — провал, а не предупреждение (см. `AUDIT.md` §36): установка, назначение HOME, дамп дерева интерфейса, открытие каталога, прокрутка, `dumpsys gfxinfo`, поиск падений именно `com.doxaiz.launcher`. Debug-APK подписывается одноразовым debug-ключом CI — он не подходит для обновления установленной release-версии.
 
@@ -345,6 +348,8 @@ GitHub Actions (`.github/workflows/ci.yml`) дополнительно соби�
 
 * [CONTRIBUTING.md](CONTRIBUTING.md) — как сообщить об ошибке и что здесь не обсуждается.
 * [SECURITY.md](SECURITY.md) — модель безопасности: что у приложения есть, чего нет и почему.
+* `.github/workflows/scorecard.yml` — еженедельный прогон OpenSSF Scorecard, отчёт приходит в Security → Code scanning (только из `main`).
+* `.github/workflows/gitleaks.yml` — проверка утечек секретов по всей истории git на каждый push и PR.
 * [docs/maintenance/AUDIT.md](docs/maintenance/AUDIT.md) — аудит и известные ограничения.
 * [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md) — заметки к релизу (их же CI публикует на GitHub).
 
