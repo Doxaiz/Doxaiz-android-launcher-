@@ -25,6 +25,16 @@ on:
         required: false
         type: boolean
         default: false
+      monkey_events:
+        description: "Обезьянье тестирование: сколько событий отправить приложению (0 — выключено; для релизной проверки рекомендуют 1000+)"
+        required: false
+        type: number
+        default: 0
+      monkey_seed:
+        description: "Seed обезьяны — тот же seed и тот же лимит событий воспроизводят последовательность при разборе падения"
+        required: false
+        type: string
+        default: '42'
 
 # Принцип наименьших прав: по умолчанию у GITHUB_TOKEN только чтение репозитория.
 # Запись нужна одной job — «Сборка debug-APK» (публикация APK в релиз); она
@@ -421,6 +431,8 @@ jobs:
           SKIP_CRASH_SCENARIO: '1'
           # На push/PR вход пуст → '0'; зонд включается только вручную.
           F05_PROBE: ${{ inputs.f05_probe && '1' || '0' }}
+          MONKEY_EVENTS: ${{ inputs.monkey_events }}
+          MONKEY_SEED: ${{ inputs.monkey_seed }}
 
       - name: Эмулятор — аварийный возврат на штатный лаунчер
         uses: reactivecircus/android-emulator-runner@v2

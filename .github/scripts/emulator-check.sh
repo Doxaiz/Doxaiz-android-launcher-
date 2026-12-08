@@ -990,9 +990,10 @@ case "$MONKEY_EVENTS" in
         log "Обезьянье тестирование (${MONKEY_EVENTS} событий, seed $MONKEY_SEED)"
         if adb shell monkey -p "$PKG" --throttle 100 --ignore-crashes --ignore-timeouts --ignore-security-exceptions -s "$MONKEY_SEED" -v "$MONKEY_EVENTS" > "$OUT/monkey.txt" 2>&1; then
             CRASH_N="$(grep -cE 'CRASH:|FATAL EXCEPTION|// CRASH' "$OUT/monkey.txt" || true)"
-            note "обезьяна" "событий: $MONKEY_EVENTS, строк о падении: $CRASH_N"
+            # ::warning, а не ::notice: заметка обрезается лимитом 10 notice на шаг.
+            printf '::warning title=[%s] обезьяна::событий: %s, строк о падении: %s\n' "$PASS_TAG" "$MONKEY_EVENTS" "$CRASH_N"
         else
-            note "обезьяна" "monkey завершился с ошибкой — см. $OUT/monkey.txt"
+            printf '::warning title=[%s] обезьяна::monkey завершился с ошибкой — см. emulator-report/monkey.txt\n' "$PASS_TAG"
         fi
         adb logcat -b crash -d > "$OUT/monkey-crash-buffer.txt" 2>&1 || true
         # Падение, замеченное обезьяной, — провал проверки, а не заметка:
