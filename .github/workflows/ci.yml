@@ -48,6 +48,14 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # Дешёвый стенд до сборки: весь emulator-check.sh исполняется под
+      # заглушкой adb — ловит гибель «по set -u»/SIGPIPE до того, как её
+      # покажет эмуляторный job (§78.3). Не доказывает поведение Android,
+      # только целостность самого скрипта; второй проход (ONLY_CRASH_SCENARIO)
+      # здесь не гоняется.
+      - name: Проверка emulator-check.sh со заглушкой adb
+        run: bash .github/scripts/emulator-check-stubbed.sh
+
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
