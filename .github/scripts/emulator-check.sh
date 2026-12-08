@@ -961,7 +961,11 @@ for k in ('builds', 'builds_no_apps', 'tiles', 'folders', 'pages', 'apps'):
         out.append('%s: %s..%s (%s)' % (k, min(v), max(v), mark))
 print('; '.join(out) if out else 'нет счётчиков')
 PYEOF
-    note "f05-probe" "$(cat "$OUT/f05-probe-compact.txt" 2>/dev/null | cut -c1-420)"
+    # ::warning, а не ::notice: GitHub отдаёт не больше 10 notice на шаг —
+    # заметка молча пропадает за картой запусков. Предупреждения считаются
+    # отдельно и доживают до check-run annotations. Это НЕ сбой сборки,
+    # текст прямо так и говорит.
+    printf '::warning title=[%s] f05-probe::%s\n' "$PASS_TAG" "$(cat "$OUT/f05-probe-compact.txt" 2>/dev/null | cut -c1-420)"
     summary "f05-probe-compact" "$(cat "$OUT/f05-probe-compact.txt" 2>/dev/null)"
     summary "f05-probe" "$(cat "$OUT/f05-probe.txt")"
     endlog
