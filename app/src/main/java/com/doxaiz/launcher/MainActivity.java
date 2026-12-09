@@ -2880,6 +2880,12 @@ public class MainActivity extends Activity implements AppRepository.Listener {
     private long desktopTilesBuilt = 0L;
     private long desktopFolderTiles = 0L;
     private long desktopTilesWithoutData = 0L;
+    // Снимок ровно одной пересборки: счётчики выше накопительные за время жизни
+    // процесса, поэтому между холодными стартами они сравниваются только при
+    // одинаковом числе пересборок. tiles_last/folders_last — плитки, созданные
+    // в ПОСЛЕДНЕЙ пересборке, и именно они делают состав стола сравнимым.
+    private long desktopTilesLastBuild = 0L;
+    private long desktopFolderTilesLastBuild = 0L;
     private final List<BadgeSlot> dockBadgeSlots = new ArrayList<>();
 
     private void rebuildDesktop() {
@@ -2895,6 +2901,8 @@ public class MainActivity extends Activity implements AppRepository.Listener {
         desktopBadgeSlots.clear();
         appTiles.clear();
         folderTiles.clear();
+        desktopTilesLastBuild = 0L;
+        desktopFolderTilesLastBuild = 0L;
         int cols = prefs.getColumns();
         desktop.normalizeAllPages(cols, prefs.isHomeBottomAligned());
         if (currentPage >= desktop.pages.size()) {
@@ -2930,6 +2938,8 @@ public class MainActivity extends Activity implements AppRepository.Listener {
                     + " builds_no_apps=" + desktopBuildsBeforeApps
                     + " tiles=" + desktopTilesBuilt
                     + " folders=" + desktopFolderTiles
+                    + " tiles_last=" + desktopTilesLastBuild
+                    + " folders_last=" + desktopFolderTilesLastBuild
                     + " tiles_no_data=" + desktopTilesWithoutData
                     + " pages=" + (desktop != null ? desktop.pages.size() : -1)
                     + " apps=" + appsByKey.size()
@@ -3038,8 +3048,10 @@ public class MainActivity extends Activity implements AppRepository.Listener {
             if (tile != null) {
                 visibleCount++;
                 desktopTilesBuilt++;
+                desktopTilesLastBuild++;
                 if (item.type == DesktopItem.TYPE_FOLDER) {
                     desktopFolderTiles++;
+                    desktopFolderTilesLastBuild++;
                 } else if (!appsByKey.containsKey(item.appKey)) {
                     // Плитка приложения, которого нет в appsByKey: иконку для
                     // неё связать не с чем, значит в кадре она пустая. Считаем

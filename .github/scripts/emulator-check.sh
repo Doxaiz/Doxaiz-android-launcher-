@@ -954,7 +954,7 @@ if not rows:
     print('нет данных')
     raise SystemExit
 out = []
-for k in ('builds', 'builds_no_apps', 'tiles', 'folders', 'pages', 'apps'):
+for k in ('builds', 'builds_no_apps', 'tiles_last', 'folders_last', 'tiles', 'folders', 'pages', 'apps'):
     v = [int(r[k]) for r in rows if k in r]
     if v:
         mark = 'стабильно' if min(v) == max(v) else 'меняется'
