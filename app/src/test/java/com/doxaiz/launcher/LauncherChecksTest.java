@@ -209,6 +209,15 @@ public class LauncherChecksTest {
     }
 
     @Test
+    public void releaseSigningStaysOptionalAndHonest() {
+        // §84/§85: APK в релизе по умолчанию debug-подписан (решение владельца);
+        // шаг постоянной подписи существует, безопасен (tmp keystore удаляется)
+        // и честно описан в docs. Иначе релиз можно тихо «улучшить» — или
+        // тихо оставить сломанным обновление поверх.
+        run("SigningStepContractTest", () -> SigningStepContractTest.main(new String[0]));
+    }
+
+    @Test
     public void releaseVersionStaysConsistent() {
         // §79: versionName/versionCode в app/build.gradle == RELEASE_VERSION
         // в ci.yml == упоминание в RELEASE_NOTES.md.
