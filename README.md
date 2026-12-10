@@ -8,6 +8,7 @@
 
 [![Android CI](https://github.com/Doxaiz/Doxaiz-android-launcher-/actions/workflows/ci.yml/badge.svg)](https://github.com/Doxaiz/Doxaiz-android-launcher-/actions/workflows/ci.yml)
 [![Релиз](https://img.shields.io/github/v/release/Doxaiz/Doxaiz-android-launcher-?label=APK&color=2ea44f)](https://github.com/Doxaiz/Doxaiz-android-launcher-/releases/latest)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Doxaiz/Doxaiz-android-launcher-/badge)](https://scorecard.dev/viewer/?uri=github.com/Doxaiz/Doxaiz-android-launcher-)
 [![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-3ddc84?logo=android&logoColor=white)](#требования)
 [![Лицензия](https://img.shields.io/badge/лицензия-MIT-blue)](LICENSE)
 
