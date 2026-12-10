@@ -14,6 +14,7 @@
 
 [Скачать APK](https://github.com/Doxaiz/Doxaiz-android-launcher-/releases/latest) ·
 [Заметки к релизу](docs/RELEASE_NOTES.md) ·
+[Карта документации](docs/README.md) ·
 [Аудит и ограничения](docs/maintenance/AUDIT.md) ·
 [Сообщить о проблеме](https://github.com/Doxaiz/Doxaiz-android-launcher-/issues/new/choose)
 
