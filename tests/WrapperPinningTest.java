@@ -30,11 +30,11 @@ import java.nio.file.Files;
  */
 public final class WrapperPinningTest {
 
-    private static final String GRADLE_VERSION = "8.7";
+    private static final String GRADLE_VERSION = "9.9.3";
     private static final String DIST_SHA_OFFICIAL =
-            "544c35d6bd849ae8a5ed0bcea39ba677dc40f49df7d1835561582da2009b961d";
+            "4f2135b741f272acc88c168a52202a0a63fceee0cd61ee753da79694cd2b1e4b";
     private static final String WRAPPER_JAR_SHA_OFFICIAL =
-            "cb0da6751c2b753a16ac168bb354870ebb1e162e9083f116729cec9c781156b8";
+            "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8";
 
     private static int n;
 
