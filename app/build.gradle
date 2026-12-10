@@ -54,7 +54,7 @@ android {
     }
 }
 
-// Для AGP 8.2.2 startup-профиль обязателен, когда включена DEX-раскладка.
+// Для AGP startup-профиль обязателен, когда включена DEX-раскладка (проверено на AGP 9.5.3).
 // Проверяем файл до конфигурации плагина: обычная release-сборка без профиля
 // остаётся валидной, а после генерации/коммита профиль включает оптимизацию.
 // При генерации и сборке в CI это две отдельные команды Gradle, поэтому
@@ -64,7 +64,7 @@ def hasGeneratedStartupProfile = file('src/main/generated/baselineProfiles/start
 baselineProfile {
     // Источник обновляется вручную/в workflow по кнопке: генерация требует устройства.
     saveInSrc = true
-    // На AGP 8.2 все варианты объединяются в src/main/generated/baselineProfiles/.
+    // На AGP 9 варианты по-прежнему объединяются в src/main/generated/baselineProfiles/.
     mergeIntoMain = true
     // Не включаем оптимизацию, пока R8 не получит настоящий startup-prof.txt.
     // Без файла R8 падает на :app:minifyReleaseWithR8 — прогон 45686563422.

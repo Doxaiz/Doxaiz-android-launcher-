@@ -20,11 +20,11 @@ import java.nio.file.Files;
  * <ol>
  *   <li>distributionUrl указывает на https services.gradle.org/distributions/</li>
  *   <li>distributionSha256Sum задана и равна 64-шестнадцатеричным символам;</li>
- *   <li>она равна официальной sha256 для gradle-8.7-bin.zip (страница
- *       gradle.org/release-checksums, и сверена с services.gradle.org/distributions/gradle-8.7-bin.zip.sha256);</li>
+ *   <li>она равна официальной sha256 для gradle-9.9.3-bin.zip (страница
+ *       gradle.org/release-checksums, и сверена с services.gradle.org/distributions/gradle-9.9.3-bin.zip.sha256);</li>
  *   <li>validateDistributionUrl=true;</li>
  *   <li>сам gradle/wrapper/gradle-wrapper.jar совпадает по sha256 с
- *       опубликованной для Gradle 8.7 (cb0da675…156b8) — это то, что
+ *       опубликованной для Gradle 9.9.3 (621008af…cdaf8) — это то, что
  *       документированный процесс называет "Verify the wrapper JAR".</li>
  * </ol>
  */
@@ -68,7 +68,7 @@ public final class WrapperPinningTest {
                 + "-bin.zip: см. gradle.org/release-checksums");
         String pinned = sum.group(1).toLowerCase(java.util.Locale.ROOT);
 
-        // 3. Она совпадает с официальной sha256 gradle-8.7-bin.zip.
+        // 3. Она совпадает с официальной sha256 gradle-9.9.3-bin.zip.
         check(DIST_SHA_OFFICIAL.equals(pinned),
                 "distributionSha256Sum=" + pinned + " не совпадает с официальной SHA-256 для "
                 + GRADLE_VERSION + " (" + DIST_SHA_OFFICIAL + "). Если версия Gradle менялась —"
