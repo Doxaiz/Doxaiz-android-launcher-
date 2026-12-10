@@ -1,0 +1,8 @@
+# Единые окончания строк и явные бинарники.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.jar binary
+*.png binary
+*.mp4 binary
+*.jks binary
+*.keystore binary
