@@ -4,11 +4,13 @@
 подпись) готов и зелёеный. Всё, что токен агента не может изменить, собрано
 в один список. Выполняется по шагам ниже, ~5 минут.
 
-## 1. Ruleset `123` привязан к main (сейчас инертен)
+## 1. Ruleset привязан к main ✅ (2026-11-16)
 
-Settings → Rules → Rulesets → `123` → раздел **Target branches** →
-**Add target** → **Include default branch** (`main`) → переименуйте в
-`main: только PR, без force-push` → **Save**.
+Сделано владельцем и проверено токеном: `main: только PR, без force-push`,
+`include: ["~DEFAULT_BRANCH"]`, enforcement `active`, bypass пуст.
+Прямой пуш и force-push в main запрещены, мердж PR не требует одобрений.
+
+~~Settings → Rules → Rulesets → `123` → **Add target** → **Include default branch** → rename → Save~~
 
 После этого: прямые пуши в main запрещаются даже вам; мердж — только через
 PR; force-push и удаление ветки main запрещены. Обходов (bypass) нет — это
