@@ -1922,29 +1922,56 @@ public final class QuickShadeHelper {
         return hsv;
     }
 
+    /**
+     * Чип фильтра уведомлений: активный — заливка акцентом темы с галочкой;
+     * неактивный — мягкая заливка с волосяным контуром. Раньше неактивный чип
+     * был неотличим от поля ввода (та же заливка без контура), а активный —
+     * без вторичного признака состояния.
+     */
     private View makeNotifFilterChip(String text, boolean active, int activeColor, Runnable onClick) {
+        LinearLayout chip = new LinearLayout(activity);
+        chip.setOrientation(LinearLayout.HORIZONTAL);
+        chip.setGravity(Gravity.CENTER_VERTICAL);
+        chip.setClickable(true);
+
+        int fg = active ? Color.WHITE : onSurfaceColor();
+        if (active) {
+            chip.setBackground(GlassTheme.makePill(activeColor));
+        } else {
+            chip.setBackground(GlassTheme.makeRoundedRect(
+                    GlassTheme.SHADE_FIELD, dp(16), GlassTheme.DIVIDER, dp(1)));
+        }
+        chip.setPadding(dp(11), dp(6), dp(13), dp(6));
+
+        if (active) {
+            ImageView check = VectorGlyphs.makeIconView(activity, "check", 13, fg);
+            LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(dp(13), dp(13));
+            cLp.rightMargin = dp(6);
+            chip.addView(check, cLp);
+        }
+
         TextView tv = new TextView(activity);
         tv.setText(text);
-        tv.setTextColor(onTileColor(active));
+        tv.setTextColor(fg);
         tv.setTextSize(12f);
         tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        tv.setBackground(GlassTheme.makePill(active ? activeColor : GlassTheme.SHADE_FIELD));
-        tv.setPadding(dp(12), dp(6), dp(12), dp(6));
         // Длинное название приложения не должно растягивать ряд чипов за экран:
         // ограничиваем ширину и отдаём обрезку TextView (многоточие по метрикам
         // шрифта, а не по числу символов).
         tv.setSingleLine(true);
         tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
         tv.setMaxWidth(dp(150));
+        chip.addView(tv);
+
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.rightMargin = dp(7);
-        tv.setLayoutParams(lp);
-        tv.setOnClickListener(v -> {
+        chip.setLayoutParams(lp);
+        chip.setOnClickListener(v -> {
             performHaptic(v);
             onClick.run();
         });
-        return tv;
+        return chip;
     }
 
     private List<DoxaizNotificationService.NotificationItem> applyNotificationFilter(
@@ -3556,7 +3583,7 @@ public final class QuickShadeHelper {
         tabs.setBackground(GlassTheme.makeRoundedRect(GlassTheme.SHADE_FIELD, dp(18)));
         tabs.setPadding(dp(4), dp(4), dp(4), dp(4));
 
-        TextView notifTab = makeSwitchTab("Уведомления", activeTab == TAB_NOTIFICATIONS);
+        View notifTab = makeSwitchTab("Уведомления", "bell", activeTab == TAB_NOTIFICATIONS);
         notifTab.setOnClickListener(v -> {
             performHaptic(v);
             if (currentTab != TAB_NOTIFICATIONS) {
@@ -3566,7 +3593,7 @@ public final class QuickShadeHelper {
         });
         tabs.addView(notifTab);
 
-        TextView ctrlTab = makeSwitchTab("Управление", activeTab == TAB_CONTROL);
+        View ctrlTab = makeSwitchTab("Управление", "grid", activeTab == TAB_CONTROL);
         ctrlTab.setOnClickListener(v -> {
             performHaptic(v);
             if (currentTab != TAB_CONTROL) {
@@ -3591,17 +3618,36 @@ public final class QuickShadeHelper {
         return wrap;
     }
 
-    private TextView makeSwitchTab(String text, boolean active) {
+    /**
+     * Переключатель вкладки шторки «Уведомления / Управление»: иконка + подпись,
+     * Активная вкладка заливается акцентом темы (белая глифом и подписью),
+     * неактивная — прозрачна. Раньше активная вкладка красилась в SHADE_TILE_OFF
+     * (цвет почти как фон полосы) — вкладка сливалась с фоном.
+     */
+    private View makeSwitchTab(String text, String glyph, boolean active) {
+        LinearLayout tab = new LinearLayout(activity);
+        tab.setOrientation(LinearLayout.HORIZONTAL);
+        tab.setGravity(Gravity.CENTER_VERTICAL);
+        tab.setClickable(true);
+        tab.setContentDescription(text);
+        tab.setBackground(active
+                ? GlassTheme.makePill(GlassTheme.TILE_ACTIVE_BLUE)
+                : GlassTheme.makeRoundedRect(Color.TRANSPARENT, dp(16), 0, 0));
+        tab.setPadding(dp(14), dp(7), dp(16), dp(7));
+
+        int fg = active ? Color.WHITE : onSurfaceColor();
+        ImageView icon = VectorGlyphs.makeIconView(activity, glyph, 16, fg);
+        LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(dp(16), dp(16));
+        iLp.rightMargin = dp(7);
+        tab.addView(icon, iLp);
+
         TextView tv = new TextView(activity);
         tv.setText(text);
-        tv.setTextColor(active ? onSurfaceColor() : onTileColor(false));
+        tv.setTextColor(fg);
         tv.setTextSize(12.5f);
-        tv.setTypeface(Typeface.create(active ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
-        tv.setPadding(dp(16), dp(7), dp(16), dp(7));
-        if (active) {
-            tv.setBackground(GlassTheme.makeRoundedRect(GlassTheme.SHADE_TILE_OFF, dp(14)));
-        }
-        return tv;
+        tv.setTypeface(Typeface.create(active ? "sans-serif-medium" : "sans-serif-medium", Typeface.NORMAL));
+        tab.addView(tv);
+        return tab;
     }
 
     // =========================================================================
