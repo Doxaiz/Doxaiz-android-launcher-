@@ -1,0 +1,47 @@
+# OWNER-CHECKLIST — 3 клика, которые могут сделать только вы (2026-11-16)
+
+Весь технический контур репозитория (CI, релиз, аудит, документация,
+подпись) готов и зелёеный. Всё, что токен агента не может изменить, собрано
+в один список. Выполняется по шагам ниже, ~5 минут.
+
+## 1. Ruleset `123` привязан к main (сейчас инертен)
+
+Settings → Rules → Rulesets → `123` → раздел **Target branches** →
+**Add target** → **Include default branch** (`main`) → переименуйте в
+`main: только PR, без force-push` → **Save**.
+
+После этого: прямые пуши в main запрещаются даже вам; мердж — только через
+PR; force-push и удаление ветки main запрещены. Обходов (bypass) нет — это
+как надо, и при форс-мажоре правила отменяются тем же путём (правила можно
+редактировать в любой момент с правами владельца).
+
+## 2. About заполнено
+
+Шестерёнка в блоке About на главной странице репозитория →
+
+- Description: `Домашний экран для Android с русским интерфейсом: рабочий стол, каталог приложений, шторка, панель ОЗУ. MIT.`
+- Website: `https://github.com/Doxaiz/Doxaiz-android-launcher-/releases/latest`
+- Topics: `android`, `launcher`, `home-screen`, `android-launcher`, `anime`, `open-source`
+
+## 3. Мелочи GitHub (по желанию)
+
+Settings → Features / General:
+
+- **Wiki** и **Projects** можно выключить — не используем ни то, ни другое;
+- **Automatically delete head branches** (delete_branch_on_merge) можно
+  включить — ветки PR вычищаются сами;
+- Fork — проект не форков (fork:false), менять не нужно.
+
+## Что уже сделано и оставаться делать не надо
+
+CoC, SECURITY.md, Scorecard-бейдж, Action-пины на SHA, Dependabot
+(github-actions + gradle, weekly), gitleaks, полный набор JVM-тестов + Lint +
+R8 + эмулятора на каждый push в main, релиз v1.0.1 с APK/видео
+побайтово-синхронными на каждый merge. Кода подписи и публикации это не
+касается; ключи `DOXAIZ_KEYSTORE_*` — ваши секреты.
+
+## Состояние на момент записи
+
+main = тег = релиз = `f256cba` (PR #91). Открытых PR нет. Готовность
+28,5/30 = 95,0 %. F-05 и F-06/F-07 — только на устройстве (см.
+`F05-DEVICE-PROTOCOL.md`).
