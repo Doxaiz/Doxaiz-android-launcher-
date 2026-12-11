@@ -81,7 +81,7 @@ jobs:
       - name: JVM-тесты
         run: |
           set -o pipefail
-          ./gradlew --no-daemon --stacktrace test 2>&1 | tee gradle-test.log
+          bash .github/scripts/gradle-retry.sh gradle-test.log test
 
       # Логи job читаются не во всех окружениях, а аннотации видны через API,
       # поэтому причину падения выводим аннотациями, а не только в лог.
@@ -165,9 +165,9 @@ jobs:
           # textReport + xmlReport: текстовый и машинный отчёты, из которых
           # lint-report.py строит сводку. Ошибки валят задачу сами по себе
           # (abortOnError по умолчанию), скрипт это дублирует аннотацией.
-          ./gradlew --no-daemon --stacktrace lintDebug \
+          bash .github/scripts/gradle-retry.sh gradle-lint.log lintDebug \
             -Pandroid.lint.textReport=true \
-            -Pandroid.lint.xmlReport=true 2>&1 | tee gradle-lint.log
+            -Pandroid.lint.xmlReport=true
 
       - name: Причина падения Lint
         if: failure()
@@ -220,7 +220,7 @@ jobs:
       - name: Собрать debug-APK
         run: |
           set -o pipefail
-          ./gradlew --no-daemon --stacktrace assembleDebug 2>&1 | tee gradle-build.log
+          bash .github/scripts/gradle-retry.sh gradle-build.log assembleDebug
 
       - name: Причина падения сборки
         if: failure()
@@ -288,7 +288,7 @@ jobs:
       - name: Сборка release с R8 (без подписи)
         run: |
           set -o pipefail
-          ./gradlew --no-daemon --stacktrace assembleRelease 2>&1 | tee gradle-release.log
+          bash .github/scripts/gradle-retry.sh gradle-release.log assembleRelease
           echo "::notice title=R8-release::$(grep -E '^> Task :app:(minify|shrink|package)Release' gradle-release.log | tr '\n' ' ' | cut -c1-600)"
 
       - name: Причина падения release-сборки
@@ -301,7 +301,7 @@ jobs:
       - name: Скомпилировать генератор и Macrobenchmark без устройства
         run: |
           set -o pipefail
-          ./gradlew --no-daemon --stacktrace :baselineprofile:compileBenchmarkReleaseJavaWithJavac 2>&1 | tee gradle-baselineprofile.log
+          bash .github/scripts/gradle-retry.sh gradle-baselineprofile.log :baselineprofile:compileBenchmarkReleaseJavaWithJavac
 
       - name: Причина падения сборки профилей
         if: failure()

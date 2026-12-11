@@ -7659,3 +7659,27 @@ Gradle wrapper 8.7» после перехода проекта на AGP 9.5.3 /
 `delete_branch_on_merge` выключен. Чтобы не искать по §92/§94, создан
 единый документ `docs/maintenance/OWNER-CHECKLIST.md` — 3 клика и мелочи
 «по желанию», ничего нового по существу. Готовность: **28,5/30 = 95,0 %**.
+
+## 98. gradle-retry: две красные сборки main подряд — апстрим Maven Central (2026-11-16)
+
+Вторая за сутки красная сборка `Android CI` (оба раза — `Сборка debug-APK`
+или `Android Lint`, всегда один и тот же узел: резолв
+`org.apache.groovy:groovy:4.0.29` для `com.android.tools.lint:lint-gradle`,
+`repo.maven.apache.org … Could not get resource`). Детерминированного
+дефекта в коде нет: красный был повторен rerun'ом зелёным в обоих случаях
+и в обоих случаях PR до этого прошёл lint на том же содержании.
+
+Что изменено (не приложение):
+
+- Новый скрипт `.github/scripts/gradle-retry.sh`: до 3 попыток `./gradlew`
+  с паузой 15 с, ретрай только при совпадении диагностики апстрима
+  (`Could not get/resolve/GET/resource`, `repo.maven.apache.org`,
+  таймауты/EOF/5xx/429). Детерминированная ошибка компиляции/логики падает
+  ровно один раз и остаётся красной — ретрай не маскирует дефект.
+- Все пять мест вызова Gradle в `ci.yml` заменены на вызов обёртки
+  (`gradle-test.log`, `gradle-lint.log`, `gradle-build.log`,
+  `gradle-release.log`, `gradle-baselineprofile.log`).
+- `actions/setup-java` и остальные экшны не трогаются (уже прибиты к SHA).
+
+Готовность: **28,5/30 = 95,0 %**. Надёжность контура чуть выше: красный
+main больше не возникает «по погоде» Maven Central, а только по существу.
