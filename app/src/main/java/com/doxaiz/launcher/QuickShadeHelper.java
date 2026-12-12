@@ -1265,14 +1265,16 @@ public final class QuickShadeHelper {
     private View makeHeaderIconBtn(String glyph, String desc) {
         FrameLayout btn = new FrameLayout(activity);
         btn.setContentDescription(desc);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(34), dp(34));
+        // Минимальная сенсорная мишень a11y — 44 dp (30 dp на крайне руках
+        // промахнуться); раньше кнопки шапки были 34 dp.
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(44), dp(44));
         lp.leftMargin = dp(3);
         btn.setLayoutParams(lp);
         // Doxaiz 4.6: чистые минималистичные иконки шапки без тяжёлых круглых рамок
         btn.setBackgroundColor(Color.TRANSPARENT);
 
-        ImageView iv = VectorGlyphs.makeIconView(activity, glyph, 18, onSurfaceColor());
-        FrameLayout.LayoutParams iLp = new FrameLayout.LayoutParams(dp(18), dp(18));
+        ImageView iv = VectorGlyphs.makeIconView(activity, glyph, 20, onSurfaceColor());
+        FrameLayout.LayoutParams iLp = new FrameLayout.LayoutParams(dp(20), dp(20));
         iLp.gravity = Gravity.CENTER;
         btn.addView(iv, iLp);
         return btn;
@@ -4035,7 +4037,7 @@ public final class QuickShadeHelper {
             performHaptic(v);
             doSend.run();
         });
-        inputRow.addView(sendBtn, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        inputRow.addView(sendBtn, new LinearLayout.LayoutParams(dp(40), dp(40)));
 
         box.addView(inputRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
