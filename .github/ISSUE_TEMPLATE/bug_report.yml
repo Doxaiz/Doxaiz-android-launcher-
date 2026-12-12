@@ -30,7 +30,7 @@ body:
     attributes:
       label: Версия Doxaiz
       description: Настройки Doxaiz → «О приложении», либо имя скачанного APK.
-      placeholder: 1.0.0
+      placeholder: 1.0.1
     validations:
       required: true
   - type: input
