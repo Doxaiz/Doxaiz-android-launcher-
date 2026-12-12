@@ -13,10 +13,12 @@ android {
         applicationId "com.doxaiz.launcher"
         minSdk 26
         targetSdk 34
-        // Публичное обновление после 1.0.0: Android видит versionCode 2.
+        // Тестовая серия после 1.0.1: versionCode 3.
         // Для следующих публикаций versionCode должен строго увеличиваться.
-        versionCode 2
-        versionName "1.0.1"
+        // Выпуск помечен как pre-release; к финалу все тестовые релизы будут
+        // удалены, серия начнётся заново.
+        versionCode 3
+        versionName "1.0.2"
     }
 
     buildTypes {
