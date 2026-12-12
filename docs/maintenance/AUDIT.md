@@ -7774,3 +7774,20 @@ Prefs.STYLE_CYBER_ANIME задокументирован как «индиго �
 кадр. Само видео не перезаписывалось: пересъёмка требует устройства/
 эмулятора с рендером, который здесь недоступен, — открывать вопрос нечем.
 Готовность: **28,5/30 = 95,0 %**.
+
+## 105. upload-artifact v4 → v7.0.2: последний источник «Node.js 20 is deprecated» закрыт (2026-11-16)
+
+Из аннотаций CI: единственное предупреждение раннера — actions/upload-artifact@v4
+(ea165f8d…) переведён раннером на Node 24 принудительно. Пины проверены по
+всем используются экшеном: checkout v7.0.1 (node24), setup-java v5.7.0 (node24),
+download-artifact v8.0.2 (node24), android-emulator-runner v2.38.0 (node24),
+gitleaks-action v3.0.0 (node24), codeql-action v4.39.5 (composite), Scorecard
+v2.6.0 — **всё node24, upload-artifact был единственным узлом на Node 20**.
+
+Решение: все 5 вызовов заменены на actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+(v7.0.2, runtime node24), контракт (name/path/if-no-files-found) совместим,
+«пустые» артефакты не появятся — те же пути. После мерджа в main аннотации CI
+должны исчезнуть. Прецедент: Dependabot keeps bumping actions; этот переход
+был отложен осознанно (§92) на момент, когда deprecation стало аннотацией.
+
+Готовность: **28,5/30 = 95,0 %**.
