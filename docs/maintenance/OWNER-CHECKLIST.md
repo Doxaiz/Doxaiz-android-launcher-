@@ -17,13 +17,13 @@ PR; force-push и удаление ветки main запрещены. Обхо�
 как надо, и при форс-мажоре правила отменяются тем же путём (правила можно
 редактировать в любой момент с правами владельца).
 
-## 2. About заполнено
+## 2. About заполнено ✅ (Description и Website) · topics — по решению владельца остались пустыми
 
-Шестерёнка в блоке About на главной странице репозитория →
+Description и Website уже заполнены (проверено токеном):
 
 - Description: `Домашний экран для Android с русским интерфейсом: рабочий стол, каталог приложений, шторка, панель ОЗУ. MIT.`
 - Website: `https://github.com/Doxaiz/Doxaiz-android-launcher-/releases/latest`
-- Topics: `android`, `launcher`, `home-screen`, `android-launcher`, `anime`, `open-source`
+- Topics: `[]` — **осознанно оставлены пустыми владельцем (2026-11-16)**; предлагаемый набор (`android`, `launcher`, `home-screen`, `android-launcher`, `anime`, `open-source`) внедрять не нужно без нового указания.
 
 ## 3. Мелочи GitHub (по желанию)
 
@@ -44,6 +44,8 @@ R8 + эмулятора на каждый push в main, релиз v1.0.1 с APK
 
 ## Состояние на момент записи
 
-main = тег = релиз = `f256cba` (PR #91). Открытых PR нет. Готовность
-28,5/30 = 95,0 %. F-05 и F-06/F-07 — только на устройстве (см.
-`F05-DEVICE-PROTOCOL.md`).
+main = тег = релиз = `1789463` (PR #101). Открытых PR и issues нет.
+Готовность 28,5/30 = 95,0 %. F-05 и F-06/F-07 — только на устройстве
+(см. `F05-DEVICE-PROTOCOL.md`). Действующие пункты «владельца»: Wiki /
+Projects / delete_branch_on_merge (по желанию) и настройки в Play Console
+(секреты `DOXAIZ_KEYSTORE_*` — не настраиваются здесь).
