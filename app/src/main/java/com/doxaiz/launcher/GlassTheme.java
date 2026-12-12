@@ -10,7 +10,7 @@ import android.graphics.drawable.GradientDrawable;
  * - Графит: матовый сланец, стальной синий и мята.
  * - Порцелан: тёплая светлая поверхность, чернильный текст и индиго.
  * - Сакура: ночная слива, лепестковый розовый и мягкий нефрит с восточными уголками.
- * - Киберпанк: чернильный индиго, ультрафиолет, лайм и угловые HUD-скобы.
+ * - Киберпанк: чернильный индиго, кислотный неон (циан, лайм) и угловые HUD-скобы.
  */
 public final class GlassTheme {
     // Живые цвета активного стиля (обновляются синхронно при вызове GlassTheme.create(...))
@@ -289,69 +289,68 @@ public final class GlassTheme {
 
         if (safeStyle == 1) { // STYLE_CYBER_ANIME
             LIGHT_SURFACES    = false;
-            // Киберпанк: чернильный индиго, ультрафиолет и кислотный лайм.
-            TEXT_PRIMARY      = 0xFFF7F5FF;
-            SHADE_CARD        = 0xFF17172B;
-            SHADE_FIELD       = 0xFF202039;
-            SHADE_TILE_OFF    = 0xFF272641;
-            ACCENT_BLUE_ON_SOFT = 0xFFD0C2FF;
-            SHADE_BG          = 0xFF0B0B18;
-            POPUP_BG          = 0xFF141426;
-            SURFACE_ELEVATED  = 0xFF1B1C31;
-            TILE_ACTIVE_BLUE  = 0xFF4D3C86;
-            TILE_ACTIVE_GREEN = 0xFF3F6529;
-            TILE_INACTIVE     = 0xFF18182B;
-            TILE_SUB_BG       = 0xFF25243C;
-            NOTIF_CARD        = 0xFF171728;
-            SLIDER_TRACK      = 0xFF24243B;
-            SLIDER_FILL       = 0xFFF3EEFF;
-            ACCENT_BLUE       = 0xFFB9A0FF;
-            ACCENT_GREEN      = 0xFFB7DB61;
+            // Киберпанк: чернильный индиго, кислотный неон (циан и лайм).
+            SHADE_CARD        = 0xFF151430;
+            SHADE_FIELD       = 0xFF1F1D38;
+            SHADE_TILE_OFF    = 0xFF2B2846;
+            ACCENT_BLUE_ON_SOFT = 0xFF8AE7FF;
+            SHADE_BG          = 0xFF080818;
+            POPUP_BG          = 0xFF111126;
+            SURFACE_ELEVATED  = 0xFF1B1A34;
+            TILE_ACTIVE_BLUE  = 0xFF5B21B6;
+            TILE_ACTIVE_GREEN = 0xFF1F6A45;
+            TILE_INACTIVE     = 0xFF181834;
+            TILE_SUB_BG       = 0xFF242442;
+            NOTIF_CARD        = 0xFF161630;
+            SLIDER_TRACK      = 0xFF23233F;
+            SLIDER_FILL       = 0xFFE9FDFF;
+            ACCENT_BLUE       = 0xFF56E1FF;
+            ACCENT_GREEN      = 0xFFA4FF4D;
             ACCENT_RED        = 0xFFFF7386;
             ACCENT_AMBER      = 0xFFFFD166;
-            ACCENT_SOFT_BG    = 0x30B9A0FF;
-            SWITCH_ON         = 0xFF6651A3;
-            SWITCH_OFF        = 0xFF30304B;
-            SWITCH_THUMB      = 0xFFF3EEFF;
+            ACCENT_SOFT_BG    = 0x3056E1FF;
+            SWITCH_ON         = 0xFF5B21B6;
+            SWITCH_OFF        = 0xFF2F2C4C;
+            SWITCH_THUMB      = 0xFFEFFFFF;
             TEXT_SECONDARY    = 0xD4D8D4F5;
             TEXT_MUTED        = 0xC7B5B4D1;
-            DIVIDER           = 0x3D9C7BFF;
-            ORNAMENT_COLOR    = 0xB39C7BFF;
-            ORNAMENT_ACCENT   = 0xCCB7DB61;
-            GOLD_ACCENT       = 0xFFB7DB61;
-            FOLDER_SCRIM      = 0xE6070713;
-            DRAWER_SEARCH_BG  = 0xFF17172B;
-            CARD_BORDER_LIVE  = 0x4D9C7BFF;
+            DIVIDER           = 0x3D56E1FF;
+            ORNAMENT_COLOR    = 0xA856E1FF;
+            ORNAMENT_ACCENT   = 0xCCA4FF4D;
+            GOLD_ACCENT       = 0xFFA4FF4D;
+            FOLDER_SCRIM      = 0xE6050513;
+            DRAWER_SEARCH_BG  = 0xFF161634;
+            CARD_BORDER_LIVE  = 0x4A56E1FF;
 
             return new GlassTheme(
                     safeStyle, orn,
-                    argb(18, 8, 7, 20),
-                    argb(overlayA, 11, 11, 24),
-                    argb(cardA, 23, 22, 44),
-                    argb(76, 156, 123, 255),
-                    argb(pillA, 25, 23, 47),
-                    argb(78, 156, 123, 255),
-                    argb(36, 158, 125, 255),
-                    0xFF4E3A83,
-                    0xFFB9A0FF,
+                    argb(18, 4, 4, 20),
+                    argb(overlayA, 9, 9, 24),
+                    argb(cardA, 22, 20, 46),
+                    argb(76, 86, 225, 255),
+                    argb(pillA, 24, 22, 48),
+                    argb(78, 86, 225, 255),
+                    argb(40, 86, 225, 255),
+                    0xFF5B21B6,
+                    0xFF56E1FF,
                     0xFFFFFFFF,
-                    argb(252, 16, 15, 34),
-                    argb(84, 156, 123, 255),
-                    0x3D9C7BFF,
+                    argb(252, 15, 15, 34),
+                    argb(88, 86, 225, 255),
+                    0x3D56E1FF,
                     0xFFF7F5FF,
                     0xD4D8D4F5,
                     0xC7B5B4D1,
-                    0xFFB9A0FF,
-                    0x30B9A0FF,
-                    0xFFB7DB61,
-                    argb(92, 205, 213, 235),
-                    0xFFB7DB61,
+                    0xFF56E1FF,
+                    0x3056E1FF,
+                    0xFFA4FF4D,
+                    argb(92, 176, 231, 255),
+                    0xFFA4FF4D,
                     0xFFFF7386,
-                    0xFF30304B,
-                    0xFF6651A3,
-                    0xFFF3EEFF,
+                    0xFF2F2C4C,
+                    0xFF5B21B6,
+                    0xFFEFFFFF,
                     ORNAMENT_COLOR,
-                    0xFFB7DB61
+                    0xFFA4FF4D
             );
         }
 

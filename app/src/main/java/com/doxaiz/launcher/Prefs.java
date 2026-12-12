@@ -1458,7 +1458,7 @@ public final class Prefs {
 
     // Четыре визуально разные палитры с сохранёнными ID для совместимости настроек.
     public static final int STYLE_SAKURA_JADE  = 0; // Сакура: ночная слива, лепестковый розовый, мягкий нефрит
-    public static final int STYLE_CYBER_ANIME  = 1; // Киберпанк: индиго, ультрафиолет и кислотный лайм
+    public static final int STYLE_CYBER_ANIME  = 1; // Киберпанк: индиго и кислотный неон (циан/лайм)
     public static final int STYLE_CLASSIC_LIGHT = 3; // Порцелан: тёплые светлые поверхности
     public static final int STYLE_CLASSIC_DARK = 2; // Графит: матовый сланец и стальной синий
 
