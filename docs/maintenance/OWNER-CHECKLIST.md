@@ -32,7 +32,11 @@ Settings → Features / General:
 - **Wiki** и **Projects** можно выключить — не используем ни то, ни другое;
 - **Automatically delete head branches** (delete_branch_on_merge) можно
   включить — ветки PR вычищаются сами;
-- Fork — проект не форков (fork:false), менять не нужно.
+- **Private vulnerability reporting** (Code security and analysis → Private
+  vulnerability reporting → Enable) можно включить — сейчас выключена
+  (`enabled: false`), SECURITY.md этого не обещает, но приватный канал лучше;
+- Fork: включён (`allow_forking: true`, форков фактически **0**). Если форки
+  не нужны — Settings → «Allow forking» снять галочку. Токеном не менялось.
 
 ## Что уже сделано и оставаться делать не надо
 
