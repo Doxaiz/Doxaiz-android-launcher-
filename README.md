@@ -84,7 +84,7 @@ UI-потоке, §33), хранение переименований (§34), т
 **Готовность в числах (§49, §69, §70, §90–92).** По находкам аудита закрыто
 27 из 30, ещё три частично (F-05, F-06, F-07) — это **95,0 %** (P1, P3 и
 P4 — 100 %, P2 — 79 %). Зависимости и инфраструктура с тех пор обновлены:
-AGP 9.5.3, Gradle 9.9.3, Dependabot держит все GitHub Actions прибитыми к SHA,
+AGP 9.5.3, Gradle 9.9.4, Dependabot держит все GitHub Actions прибитыми к SHA,
 `v1.0.2` собирается из актуального `main` (тестовая серия, pre-release). По критерию «готово» ниже выполнены
 четыре пункта из семи, то есть **около 57 %**. Эти четыре подтверждены
 прогоном CI: на каждом push в main — все JVM-проверки (0 падений), Lint без
@@ -143,7 +143,7 @@ F-05 (последний крупный пункт аудита). F-15 закр�
 
 ## Сборка
 
-Проект собирается штатным Gradle: `./gradlew assembleDebug` (Android SDK Platform 34, AGP 9.5.3, Gradle wrapper 9.9.3, JDK 17). Для проверки правил R8: `./gradlew assembleRelease`. Приложение не запрашивает разрешение INTERNET; сеть нужна только для загрузки инструментов сборки. Замер скорости и работа с интернетом — отдельное приложение Net Optimizer из [профиля автора](https://github.com/Doxaiz), см. [`AUDIT.md`](docs/maintenance/AUDIT.md) §29.5.
+Проект собирается штатным Gradle: `./gradlew assembleDebug` (Android SDK Platform 34, AGP 9.5.3, Gradle wrapper 9.9.4, JDK 17). Для проверки правил R8: `./gradlew assembleRelease`. Приложение не запрашивает разрешение INTERNET; сеть нужна только для загрузки инструментов сборки. Замер скорости и работа с интернетом — отдельное приложение Net Optimizer из [профиля автора](https://github.com/Doxaiz), см. [`AUDIT.md`](docs/maintenance/AUDIT.md) §29.5.
 
 Для сборки подписанного APK через `build.sh` требуются JDK, Android SDK Platform 34 и Build Tools 34 (скрипт ожидает их в `platforms/android-34` и `build-tools/android-14` внутри `ANDROID_SDK_ROOT`), bash и zip. Передайте путь к приватному хранилищу ключей через `DOXAIZ_KEYSTORE`, пароль хранилища через `DOXAIZ_KEYSTORE_PASSWORD`, пароль ключа через `DOXAIZ_KEY_PASSWORD`, при необходимости алиас через `DOXAIZ_KEY_ALIAS` (по умолчанию `doxaiz`). Затем выполните `bash build.sh`. Скрипт не генерирует ключ и не содержит пароль.
 

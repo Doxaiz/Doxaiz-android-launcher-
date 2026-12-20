@@ -20,19 +20,21 @@ import java.nio.file.Files;
  * <ol>
  *   <li>distributionUrl указывает на https services.gradle.org/distributions/</li>
  *   <li>distributionSha256Sum задана и равна 64-шестнадцатеричным символам;</li>
- *   <li>она равна официальной sha256 для gradle-9.9.3-bin.zip (страница
- *       gradle.org/release-checksums, и сверена с services.gradle.org/distributions/gradle-9.9.3-bin.zip.sha256);</li>
+ *   <li>она равна официальной sha256 для gradle-9.9.4-bin.zip (страница
+ *       gradle.org/release-checksums; сверена также с GitHub release asset
+ *       digest gradle/gradle-distributions v9.9.4, bin.zip);</li>
  *   <li>validateDistributionUrl=true;</li>
  *   <li>сам gradle/wrapper/gradle-wrapper.jar совпадает по sha256 с
- *       опубликованной для Gradle 9.9.3 (621008af…cdaf8) — это то, что
- *       документированный процесс называет "Verify the wrapper JAR".</li>
+ *       опубликованной для Gradle 9.9.3 (621008af…cdaf8) — обёртка 9.9.4 не
+ *       меняла jar относительно 9.9.3; это то, что документированный процесс
+ *       называет "Verify the wrapper JAR".</li>
  * </ol>
  */
 public final class WrapperPinningTest {
 
-    private static final String GRADLE_VERSION = "9.9.3";
+    private static final String GRADLE_VERSION = "9.9.4";
     private static final String DIST_SHA_OFFICIAL =
-            "4f2135b741f272acc88c168a52202a0a63fceee0cd61ee753da79694cd2b1e4b";
+            "b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b";
     private static final String WRAPPER_JAR_SHA_OFFICIAL =
             "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8";
 
@@ -68,7 +70,7 @@ public final class WrapperPinningTest {
                 + "-bin.zip: см. gradle.org/release-checksums");
         String pinned = sum.group(1).toLowerCase(java.util.Locale.ROOT);
 
-        // 3. Она совпадает с официальной sha256 gradle-9.9.3-bin.zip.
+        // 3. Она совпадает с официальной sha256 gradle-9.9.4-bin.zip.
         check(DIST_SHA_OFFICIAL.equals(pinned),
                 "distributionSha256Sum=" + pinned + " не совпадает с официальной SHA-256 для "
                 + GRADLE_VERSION + " (" + DIST_SHA_OFFICIAL + "). Если версия Gradle менялась —"
