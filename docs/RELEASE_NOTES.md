@@ -1,3 +1,5 @@
+![Doxaiz launcher](https://raw.githubusercontent.com/Doxaiz/Doxaiz-android-launcher-/main/docs/banner.png)
+
 # Doxaiz 1.0.2 — тестовая серия (pre-release)
 
 Тестовый релиз серии: `versionCode 3`, `versionName 1.0.2`. Выпуск помечен
