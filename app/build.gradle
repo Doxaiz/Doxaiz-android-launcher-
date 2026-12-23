@@ -85,7 +85,7 @@ dependencies {
     // Без него Audit54Tests (BackupHelper.validateDesktopJson и проверки
     // импорта) приходилось исключать из сборки, то есть самая рискованная
     // часть бэкапа оставалась без регрессии.
-    testImplementation 'org.json:json:20260814'
+    testImplementation 'org.json:json:20261213'
 }
 
 tasks.withType(Test).configureEach {
