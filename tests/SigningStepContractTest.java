@@ -18,6 +18,9 @@ import java.nio.charset.StandardCharsets;
  * (в) решение владельца записано в аудите. Оба режима должны оставаться
  * честными: никто не может «случайно» удалить шаг, ослабить удаление
  * временного keystore или переписать docs в «release-подпись уже есть».
+ * Политика публичности изменена владельцем 2026-11-16 (§117): ранее docs
+ * обязаны были называть секреты, теперь — описывают механизм без этих
+ * подробностей.
  *
  * <h3>Что проверяется</h3>
  * <ol>
@@ -27,8 +30,11 @@ import java.nio.charset.StandardCharsets;
  *   <li>временный keystore удаляется в любом исходе (rm -f "$KS");</li>
  *   <li>apk-sha256.txt пересчитывается ПОСЛЕ подписи (второй tee apk-sha256.txt)
  *       и шаг стоит ДО «Опубликовать APK в релизе» в файле;</li>
- *   <li>README.md, docs/RELEASE_NOTES.md, SECURITY.md и docs/maintenance/
- *       PLAY-INTERNAL.md упоминают DOXAIZ_KEYSTORE_B64;</li>
+ *   <li>публичная документация упоминает само существование постоянной подписи,
+ *       но не раскрывает операциональных деталей: README.md, RELEASE_NOTES.md,
+ *       SECURITY.md и docs/maintenance/PLAY-INTERNAL.md содержат слово
+ *       «подпис» и НЕ содержат ни команд keytool, ни имён файлов ключей
+ *       (политику установил владелец 2026-11-16, §117);</li>
  *   <li>RELEASE_NOTES.md по-прежнему честно предупреждает об обновлении поверх;
  *       AUDIT содержит запись §85.</li>
  * </ol>
@@ -74,15 +80,21 @@ public final class SigningStepContractTest {
         while ((idx = ci.indexOf("tee apk-sha256.txt", idx)) >= 0) { occurrences++; idx += 1; }
         check(occurrences >= 2, "apk-sha256.txt не пересчитывается после подписи (tee apk-sha256.txt найден " + occurrences + " раз(а), ожидалось ≥2)");
 
-        // 5. Документация честно описывает оба режима.
+        // 5. Документация описывает механизм без операциональных деталей
+        //    (политика владельца, §117): слово «подпис» есть, а «keytool» и
+        //    имён файлов ключей нет.
         for (String rel : new String[] {
                 "README.md",
                 "docs/RELEASE_NOTES.md",
                 "SECURITY.md",
                 "docs/maintenance/PLAY-INTERNAL.md" }) {
             String doc = read(new File(root, rel));
-            check(doc.contains("DOXAIZ_KEYSTORE_B64"),
-                    rel + " не упоминает DOXAIZ_KEYSTORE_B64 — нельзя узнать, чем подписывается релиз");
+            check(doc.contains("подпис"),
+                    rel + " не упоминает подпись релиза — нельзя узнать, что она вообще есть");
+            check(!doc.contains("keytool"), rel + " содержит команду keytool — публичное раскрытие операциональных деталей");
+            check(!doc.contains(".jks"), rel + " содержит имя файла ключа — публичное раскрытие");
+            check(!doc.contains("doxaiz-release"), rel + " содержит алиас/имя релизного ключа — публичное раскрытие");
+            check(!doc.contains("doxaiz-upload"), rel + " содержит алиас/имя upload-ключа — публичное раскрытие");
         }
 
         // 6. Предупреждение об обновлении поверх не вычеркнуто; решение владельца записано.
