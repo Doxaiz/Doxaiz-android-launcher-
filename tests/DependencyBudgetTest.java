@@ -23,7 +23,7 @@ import java.util.regex.Pattern;
  * <ol>
  *   <li>app/build.gradle: зависимости ровно из разрешённого списка, ни одной
  *       сверх; версии закреплены точно (androidx.profileinstaller:1.4.1,
- *       junit:4.13.2, org.json:20260814).</li>
+ *       junit:4.13.2, org.json:20261213).</li>
  *   <li>В app нет androidTestImplementation вовсе: инструментированных тестов
  *       в проекте нет, появление такой строки — осознанное решение, которое
  *       должно проходить через аудит, а не через «просто добавил».</li>
@@ -50,7 +50,7 @@ public final class DependencyBudgetTest {
             "implementation 'androidx.profileinstaller:profileinstaller:1.4.1'",
             "baselineProfile project(':baselineprofile')",
             "testImplementation 'junit:junit:4.13.2'",
-            "testImplementation 'org.json:json:20260814'",
+            "testImplementation 'org.json:json:20261213'",
     };
 
     /** Единственно разрешённое содержимое блока dependencies :baselineprofile. */
