@@ -13,13 +13,13 @@ plugins {
 
 android {
     namespace 'com.doxaiz.launcher.baselineprofile'
-    compileSdk 34
+    compileSdk 36
 
     defaultConfig {
         // Macrobenchmark требует API 28+; у приложения minSdk 26, но профиль
         // генерируется на эмуляторе API 34, который уже используется в CI.
         minSdk 28
-        targetSdk 34
+        targetSdk 36
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
 
