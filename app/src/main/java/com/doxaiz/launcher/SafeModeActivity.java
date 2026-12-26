@@ -1,5 +1,6 @@
 package com.doxaiz.launcher;
 
+import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Color;
@@ -14,6 +15,8 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 
 import java.util.List;
 
@@ -42,6 +45,15 @@ public class SafeModeActivity extends Activity {
     public static final String EXTRA_REASON = "reason";
 
     private Prefs prefs;
+
+    /**
+     * На Android 13+ обратным жестом заведует OnBackInvokedDispatcher;
+     * пустая регистрация нужна, чтобы экран не закрывался «в никуда»
+     * (onBackPressed без оптимизации predict-back остаётся как путь
+     * для API 26–32). Диспетчер API 33+ — см. AndroidManifest
+     * (enableOnBackInvokedCallback="true" на уровне application).
+     */
+    private Object backInvokedCallback;
 
     /**
      * Открывает аварийный экран вместо рабочего стола.
@@ -85,9 +97,29 @@ public class SafeModeActivity extends Activity {
         }
 
         setContentView(buildUi(reason));
+        if (Build.VERSION.SDK_INT >= 33) {
+            OnBackInvokedCallback cb = () -> { /* намеренно ничего: выходить нельзя */ };
+            backInvokedCallback = cb;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb);
+        }
         // Аварийный экран — последняя точка, где ещё виден журнал: сбрасываем
         // его на диск сразу, чтобы записи о сбое пережили перезапуск.
         Diagnostics.flushNow();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (Build.VERSION.SDK_INT >= 33 && backInvokedCallback instanceof OnBackInvokedCallback) {
+            try {
+                getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(
+                        (OnBackInvokedCallback) backInvokedCallback);
+            } catch (Throwable t) {
+                Diagnostics.record("SafeMode.onDestroy", t);
+            }
+        }
+        backInvokedCallback = null;
+        super.onDestroy();
     }
 
     private View buildUi(String reason) {
@@ -288,9 +320,12 @@ public class SafeModeActivity extends Activity {
     }
 
     /**
-     * На Android 13+ системная кнопка «Назад» на HOME-экране обычно ничего не
-     * делает; здесь она тоже ничего не ломает — экран остаётся на месте.
+     * На Android 13+ обрабатывается через OnBackInvokedDispatcher
+     * (см. onCreate); этот метод — путь для API 26–32: кнопка «Назад»
+     * намеренно ничего не делает — выходить «в никуда» из аварийного
+     * экрана нельзя.
      */
+    @SuppressLint("GestureBackNavigation")
     @Override
     public void onBackPressed() {
         // Намеренно ничего: выходить из аварийного экрана «в никуда» нельзя.

@@ -1,5 +1,6 @@
 package com.doxaiz.launcher;
 
+import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.KeyguardManager;
@@ -675,6 +676,11 @@ public class MainActivity extends Activity implements AppRepository.Listener {
         }
     }
 
+    /**
+     * Путь для API 26–32; на 33+ обратный жест идёт через
+     * OnBackInvokedDispatcher (см. setupBackHandler), сюда не попадает.
+     */
+    @SuppressLint("GestureBackNavigation")
     @Override
     public void onBackPressed() {
         handleBackAction();

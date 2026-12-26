@@ -7,12 +7,12 @@ plugins {
 
 android {
     namespace 'com.doxaiz.launcher'
-    compileSdk 34
+    compileSdk 36
 
     defaultConfig {
         applicationId "com.doxaiz.launcher"
         minSdk 26
-        targetSdk 34
+        targetSdk 36
         // Тестовая серия после 1.0.1: versionCode 3.
         // Для следующих публикаций versionCode должен строго увеличиваться.
         // Выпуск помечен как pre-release; к финалу все тестовые релизы будут
