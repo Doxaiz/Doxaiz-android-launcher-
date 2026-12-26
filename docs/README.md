@@ -13,7 +13,7 @@
 - [maintenance/OWNER-CHECKLIST.md](maintenance/OWNER-CHECKLIST.md) — что доступно только владельцу (ruleset, About, Wiki/Projects, Private Vulnerability Reporting, форки).
 - [maintenance/AUDIT.md](maintenance/AUDIT.md) — исчерпывающий журнал аудита: находки F-01…F-21, решения, замеры CI, история готовности 95,0 %.
 - [maintenance/F06-ANALYSIS.md](maintenance/F06-ANALYSIS.md) — инвентарь потребителей QUERY_ALL_PACKAGES и варианты решения (манифест `<queries>` против разрешения).
-- [RELEASE_NOTES.md](RELEASE_NOTES.md) содержит также раздел «Проверка» — что проходит в CI на каждый push (JVM-тесты, Lint, R8, эмулятор API 34).
+- [RELEASE_NOTES.md](RELEASE_NOTES.md) содержит также раздел «Проверка» — что проходит в CI на каждый push (JVM-тесты, Lint, R8, эмулятор API 36).
 
 ## Медиафайлы
 

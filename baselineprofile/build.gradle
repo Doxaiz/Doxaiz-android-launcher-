@@ -17,7 +17,7 @@ android {
 
     defaultConfig {
         // Macrobenchmark требует API 28+; у приложения minSdk 26, но профиль
-        // генерируется на эмуляторе API 34, который уже используется в CI.
+        // генерируется на эмуляторе API 36, который уже используется в CI.
         minSdk 28
         targetSdk 36
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'

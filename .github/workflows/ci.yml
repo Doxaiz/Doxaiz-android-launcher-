@@ -6,7 +6,7 @@ name: Android CI
 # устройства — сборку APK и запуск лаунчера там сделать нельзя. Этот workflow
 # выполняет обе проверки на настоящем Android: компилирует проект Gradle/AGP,
 # гоняет JVM-тесты, подписывает debug-APK временным ключом CI и ставит его на
-# эмулятор (API 34, 64-bit), после чего снимает реальные кадровые метрики.
+# эмулятор (API 36, 64-bit), после чего снимает реальные кадровые метрики.
 #
 # Секретов не требуется: используется стандартная debug-подпись AGP (в CI она
 # ни для чего не переиспользуется). Release-подпись проекта сюда намеренно не
@@ -421,7 +421,7 @@ jobs:
           echo "::notice title=тег::$TAG теперь указывает на ${GITHUB_SHA:0:7}"
 
   emulator:
-    name: Запуск на эмуляторе (API 34)
+    name: Запуск на эмуляторе (API 36)
     runs-on: ubuntu-latest
     needs: apk
     timeout-minutes: 45
@@ -455,7 +455,7 @@ jobs:
       - name: Эмулятор — рабочий стол и каталог
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
-          api-level: 34
+          api-level: 36
           target: google_apis
           arch: x86_64
           profile: pixel_6
@@ -475,7 +475,7 @@ jobs:
       - name: Эмулятор — аварийный возврат на штатный лаунчер
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
-          api-level: 34
+          api-level: 36
           target: google_apis
           arch: x86_64
           profile: pixel_6
