@@ -8109,3 +8109,44 @@ Dependabot #116 предлагал `org.json:json` 20260814 → 20261213; в а�
 * решение о применении — только владелец (при «финале» тестовой серии
   и/или перед первой подачей в Play Console);
 * готовность: **28,5/30 = 95,0 %** без изменений.
+
+## 122. Разовый прогон app-store-compliance (guard) на текущем коде (2026-11-16)
+
+Владелец указал репозиторий mjmirza/app-store-compliance (§121). Прогнали
+его guard разово в режиме чтения (без установки hook/skill):
+
+`bash agent-os/hooks/app-store-compliance-guard.sh /path/to/Doxaiz`
+
+Результат (rule pack v2.6.2; выходной код 2 = «BLOCKED. 2 critical»),
+сверено вручную, а не принято на веру:
+
+| Finding | Вердикт | Почему |
+|---|---|---|
+| [CRITICAL] AccessibilityService present (manifest) | риск для Play, не дефект кода | служба используется только для функций лаунчера; при подаче в Play Console нужна декларация «genuine accessibility, no data harvesting»; код менять нечего |
+| [CRITICAL] targetSdk 34 < 36 (floor для новых приложений и обновлений с 31.08.2026) | **реально**, владелец должен знать | текущий targetSdk/compileSdk = 34; поднять до 36 — осознанное изменение сборки и CI-эмулятора (API 34), делается по слову владельца, не сейчас |
+| [HIGH] R8 minify не включён | ложное срабатывание | release buildType содержит `minifyEnabled` / `shrinkResources` (кондиционально через `-PnoMinify`); guard не распарсил условие |
+| [HIGH] Нет privacy policy | **реально и закрыто черновиком** | новой `docs/PRIVACY.md` — факты о проекте (нет INTERNET, нет сторонних SDK, служба только для функций лаунчера, копии по команде пользователя); владельцу остаётся проверить и разместить (URL в Play Console и в листинге) |
+| [HIGH] SharedPreferences = чувствительные креды (указано .github/workflows/ci.yml:257) | ложное срабатывание | в коде приложения нет ошибок: `ci.yml:257` — env релизного шага с secrets.* (GitHub Actions, не SharedPreferences); приложение хранит только раскладку/настройки/кэш; PIN отсутствует — скрытые приложения защищает системный BiometricPrompt/KeyguardManager |
+| [HIGH] QUERY_ALL_PACKAGES без permitted use case | известно, решение принято (вариант A, §73/F06-ANALYSIS) | лаунчеру видна сетка; при подаче — декларация Play Console («launcher/task manager»); код менять нечего |
+| [HIGH] Runtime permission без валидации (NetworkQualityHelper.java:711) | ложное срабатывание | указанная строка — как раз вызов `checkSelfPermission(CHANGE_NETWORK_STATE)` с кэшем результата и обработкой отказа за сеанс |
+| [MEDIUM] Правило 12 тестеров / 14 дней | процесс Play Console, не код | замечание для владельца при первой подаче |
+
+Кроме того (дедлайны в отчёте guard'а, релевантные нам):
+* Android developer verification (global rollout) — 2027-01-01; критично
+  для раздачи APK вне Play (наш GitHub-релиз) — календарный пункт для
+  владельца, кода это не касается;
+* Play Console trader status (EEA/UK) — 2027-02-01; технические требования
+  качества (memory/bitmap/DEX) — 2027-02-15; оба — только при первой
+  подаче в Play Console.
+
+Выводы:
+* единственное реальное «кодовое» замечание — targetSdk 34 → нужна
+  осознанная работа по слову владельца (подъём compile/targetSdk,
+  проверка edge-to-edge/behavior changes API 35–36, CI-эмулятор API 34,
+  сборка и эмуляция заново);
+* остальное — процесс подачи (декларации Play Console) или ложные
+  срабатывания; поведение приложения не менялось;
+* guard НЕ устанавливался в инструментарий (hook/skill), зависимости
+  не трогались, кода проекта прогон не писал (только tmp-артефакты
+  вне дерева);
+* готовность: **28,5/30 = 95,0 %** без изменений.
