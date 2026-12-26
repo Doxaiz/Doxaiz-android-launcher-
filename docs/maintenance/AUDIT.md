@@ -8074,3 +8074,38 @@ Dependabot #116 предлагал `org.json:json` 20260814 → 20261213; в а�
   сессионная `arena/454bc98a-doxaiz-android-launcher` (удалить при
   финале серии — по слову владельца);
 * готовность: **28,5/30 = 95,0 %** без изменений.
+
+## 121. Памятка владельца: репозиторий mjmirza/app-store-compliance (2026-11-16)
+
+По просьбе владельца ("смотри это … запомни на всякий в будующем может
+помочь") зафиксировано для будущих сессий; ничего оттуда в проект
+не вносится и не устанавливается без прямого слова владельца.
+
+* Repo: https://github.com/mjmirza/app-store-compliance
+  (дата просмотра — этот коммит; активен, ~12k звёзд, последний push —
+  2026-12-26; язык Shell);
+* что это: открытый playbook по причинам отклонения приложений в App
+  Store и Google Play; 128 типовых отклонений; проверки Data safety;
+  ~122 отслеживаемых дедлайна (EU AI Act, DSA, COPPA и др.);
+  чек-лист предподачной проверки (PRE-SUBMISSION-CHECKLIST.md),
+  GOOGLE-PLAY.md (карта Rejection Map Google Play), ACCESSIBILITY.md
+  (важно: Doxaiz — AccessibilityService, злоупотребление accessibility
+  APIs — триггер enforcement), данные rejection-patterns.json /
+  regulatory-deadlines.json;
+* лицензия: **OpenRoots Agent License 2.3 (ORA-2.3, LicenseRef-...)** —
+  нестандартная «агентская» лицензия, не OSI-совместимая; читать как
+  справочник допустимо, переносить текст/правила в проект — только с
+  явного решения владельца;
+* самое ценное для нас (когда владелец решит про Play Console /
+  постоянную 1.x): GOOGLE-PLAY.md (Data Safety mismatch — причина №1
+  отклонений; ladder Rejection → Suspension → Account termination),
+  PRE-SUBMISSION-CHECKLIST.md (~100 проверок; приватность — два пункта,
+  которые нельзя отметить N/A), ACCESSIBILITY.md (наше место как
+  accessibility-службы); F-06-анализ у нас есть отдельно
+  ([F06-ANALYSIS.md]);
+* что НЕ делалось: не клонировался, не устанавливался guard/skill/hook
+  в инструментарий, код оттуда в проект не переносился; проверки CI /
+  релиз не затронуты;
+* решение о применении — только владелец (при «финале» тестовой серии
+  и/или перед первой подачей в Play Console);
+* готовность: **28,5/30 = 95,0 %** без изменений.
