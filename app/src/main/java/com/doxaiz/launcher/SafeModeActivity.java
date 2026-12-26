@@ -114,7 +114,8 @@ public class SafeModeActivity extends Activity {
             try {
                 getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(
                         (OnBackInvokedCallback) backInvokedCallback);
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                Diagnostics.record("SafeMode.onDestroy", t);
             }
         }
         backInvokedCallback = null;
