@@ -11362,7 +11362,7 @@ public class MainActivity extends Activity implements AppRepository.Listener {
     }
 
     private void requestBackgroundProcessStop(String pkg) {
-        // Android 14+ (this app targets API 34) ignores requests to stop other apps.
+        // Android 14+ (this app targets API 36) ignores requests to stop other apps.
         // Do not send futile calls; per-app force-stop remains a user action in Settings.
         if (!MemoryHelper.canRequestOtherAppBackgroundStop(Build.VERSION.SDK_INT)) return;
         try {

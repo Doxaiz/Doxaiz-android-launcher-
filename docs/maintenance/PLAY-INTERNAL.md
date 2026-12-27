@@ -14,7 +14,7 @@ Console включает **pre-launch report** автоматически — б
 
 ## Что уже готово в репозитории
 
-- `targetSdk 34`, `minSdk 26` — соответствует требованиям Play.
+- `targetSdk 36`, `minSdk 26` — соответствует требованиям Play (targetSdk ≥ 36; поднято в #125).
 - Нет `android.permission.INTERNET` вообще; `usesCleartextTraffic=false`;
   `allowBackup=false`; `fullBackupContent=false`; exported-компоненты под
   permission'ами (кроме HOME-активити и `BIND_*_SERVICE`); всё это закреплено

@@ -225,7 +225,7 @@ public final class MemoryHelper {
                     "Диспетчер памяти Android недоступен");
         }
 
-        // Apps targeting API 34 cannot terminate other apps' background processes
+        // Apps targeting API 34+ cannot terminate other apps' background processes
         // on Android 14+. Do not make futile calls or imply that this is a RAM cleaner.
         boolean blockedByPlatform = !canRequestOtherAppBackgroundStop(
                 android.os.Build.VERSION.SDK_INT);

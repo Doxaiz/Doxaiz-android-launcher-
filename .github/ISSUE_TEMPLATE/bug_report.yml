@@ -37,7 +37,7 @@ body:
     id: device
     attributes:
       label: Устройство и Android
-      placeholder: Pixel 6, Android 14 (API 34) / Transsion XOS, Android 13
+      placeholder: Pixel 9, Android 16 (API 36) / Transsion XOS, Android 13
     validations:
       required: true
   - type: dropdown
