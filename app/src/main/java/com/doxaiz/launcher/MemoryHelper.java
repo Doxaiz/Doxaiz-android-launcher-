@@ -137,7 +137,7 @@ public final class MemoryHelper {
         public final long ramFreeAfter;
         /** Number of calls that returned without throwing; Android does not confirm process termination. */
         public final int requestedCount;
-        /** True when Android 14+ prevents this target-34 launcher from stopping other apps. */
+        /** True when Android 14+ prevents this target-36 launcher from stopping other apps. */
         public final boolean blockedByPlatform;
         public final String message;
 
@@ -156,7 +156,7 @@ public final class MemoryHelper {
 
     /**
      * Best-effort requests to terminate background processes on Android versions
-     * that permit it. Android 14+ with target SDK 34 blocks stopping other apps;
+     * that permit it. Android 14+ with target SDK 34+ blocks stopping other apps;
      * this method then reports only the current available-RAM snapshot.
      */
     public interface BoostCallback {
