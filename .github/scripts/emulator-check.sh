@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Проверка лаунчера на настоящем Android (эмулятор API 34 в GitHub Actions).
+# Проверка лаунчера на настоящем Android (эмулятор API 36 в GitHub Actions).
 #
 # Скрипт выполняется внутри android-emulator-runner: adb поднят, эмулятор
 # загружен. Задача — получить объективные факты, а не «нажать красиво»:
@@ -1010,7 +1010,7 @@ log "Итог"
 # Полные дампы и метрики — в отчёт шага: он приложен к run и читается глазами.
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     {
-        echo "## Doxaiz: проверка на эмуляторе API 34"
+        echo "## Doxaiz: проверка на эмуляторе API 36"
         echo
         for f in ui-home.txt ui-drawer.txt ui-crash-safe.txt crash-fallback-focus.txt crash-restored-focus.txt gfxinfo-summary.txt gfxinfo-search-summary.txt drawer-attempts.txt device.txt focus-home.txt home-role.txt home-resolve.txt; do
             [ -f "$OUT/$f" ] || continue

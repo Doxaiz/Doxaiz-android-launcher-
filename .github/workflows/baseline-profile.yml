@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   generate-and-benchmark:
-    name: Профиль + Macrobenchmark (эмулятор API 34)
+    name: Профиль + Macrobenchmark (эмулятор API 36)
     runs-on: ubuntu-latest
     timeout-minutes: 75
     # Запись нужна одному условному шагу в конце: сохранить профиля коммитом
@@ -55,7 +55,7 @@ jobs:
       - name: Сгенерировать профили, собрать R8-release и сравнить режимы
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
-          api-level: 34
+          api-level: 36
           target: google_apis
           arch: x86_64
           profile: pixel_6
@@ -123,7 +123,7 @@ jobs:
 
           if summary:
               with open(summary, 'a', encoding='utf-8') as f:
-                  f.write('### Macrobenchmark — эмулятор API 34 / SwiftShader\n\n')
+                  f.write('### Macrobenchmark — эмулятор API 36 / SwiftShader\n\n')
                   f.write('Это диагностические значения с эмулятора, не замер на телефоне и не доказательство ускорения.\n\n')
                   if rows:
                       f.write('| Сценарий | Метрика | min, мс | медиана, мс | max, мс | Устройство |\n')
