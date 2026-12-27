@@ -74,7 +74,7 @@ public final class DoxaizNotificationService extends NotificationListenerService
 
     /**
      * Безопасная отправка PendingIntent с явным разрешением Background Activity Launch (BAL)
-     * на Android 14+ (targetSdk=34). Без опции MODE_BACKGROUND_ACTIVITY_START_ALLOWED система
+     * на Android 14+ (targetSdk=36). Без опции MODE_BACKGROUND_ACTIVITY_START_ALLOWED система
      * Android 14 блокирует открытие чатов/приложений/действий из сторонней шторки и баннеров.
      */
     public static boolean sendPendingIntentSafely(Context ctx, PendingIntent pi, Intent fillIn) {

@@ -4,10 +4,10 @@ set -euo pipefail
 PROJECT_DIR="$(cd "$(dirname "$0")" && pwd)"
 SDK_DIR="${ANDROID_SDK_ROOT:-/tmp/android-sdk}"
 
-# Build Tools в Android SDK раскладываются по версии (34.0.0, 35.0.0, ...), а не по
-# схеме platforms (android-34). Разрешаем переопределение и подхватываем последнюю
+# Build Tools в Android SDK раскладываются по версии (34.0.0, 35.0.0, 36.0.0, ...),
+# а не по схеме platforms (android-36). Разрешаем переопределение и подхватываем последнюю
 # установленную версию, чтобы скрипт не падал на несуществующем каталоге.
-BUILD_TOOLS_VERSION="${DOXAIZ_BUILD_TOOLS_VERSION:-34.0.0}"
+BUILD_TOOLS_VERSION="${DOXAIZ_BUILD_TOOLS_VERSION:-36.0.0}"
 if [ ! -d "${SDK_DIR}/build-tools/${BUILD_TOOLS_VERSION}" ]; then
     for candidate in "${SDK_DIR}"/build-tools/*; do
         [ -d "$candidate" ] || continue
