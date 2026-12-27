@@ -546,14 +546,16 @@ public class MainActivity extends Activity implements AppRepository.Listener {
                         showScreen(SCREEN_DRAWER);
                         rootContainer.postDelayed(
                                 () -> ShadeSelfCheck.evaluateScreen(this,
-                                        ShadeSelfCheck.SCREEN_DRAWER, requestedStyle), 900L);
+                                        ShadeSelfCheck.SCREEN_DRAWER, requestedStyle,
+                                        drawerContainer), 900L);
                     }, 900L);
                 } else if (ShadeSelfCheck.SCREEN_SETTINGS.equals(screen)) {
                     rootContainer.postDelayed(() -> {
                         showScreen(SCREEN_SETTINGS);
                         rootContainer.postDelayed(
                                 () -> ShadeSelfCheck.evaluateScreen(this,
-                                        ShadeSelfCheck.SCREEN_SETTINGS, requestedStyle), 900L);
+                                        ShadeSelfCheck.SCREEN_SETTINGS, requestedStyle,
+                                        settingsContainer), 900L);
                     }, 900L);
                 }
             }

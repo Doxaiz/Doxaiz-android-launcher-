@@ -331,7 +331,26 @@ public final class ShadeSelfCheck {
 
     /** Проверка каталога: тот же кадр, но с окна активности. */
     static void evaluateScreen(Activity activity, String screen, int expectedStyle) {
-        evaluateScreen(activity, screen, expectedStyle, 0);
+        evaluateScreen(activity, screen, expectedStyle, 0, null);
+    }
+
+    /**
+     * То же, но с детерминированным контейнером экрана: ждём разметки именно
+     * его и снимаем его кадр, а не весь декор (в декоре может лежать видимая
+     * разложенная подпись неродного экрана — рабочий стол под каталогом —
+     * и gate «есть видимая подпись» проходил до появления целевого контента;
+     * см. AUDIT §124: СБОЙ «тёмного текста 0.00» на settings).
+     *
+     * <p>Целевой контейнер может быть ещё не виден/не разложен — тогда ждём
+     * и повторяем с тем же ограничением в три попытки. Повтор по-прежнему
+     * ограничен и не может скрыть настоящий дефект контраста.
+     *
+     * @param target контейнер экрана (settingsContainer/drawerContainer) или
+     *               null для прежнего поведения с декором
+     */
+    public static void evaluateScreen(Activity activity, String screen,
+                                      int expectedStyle, android.view.View target) {
+        evaluateScreen(activity, screen, expectedStyle, 0, target);
     }
 
     /**
@@ -350,20 +369,34 @@ public final class ShadeSelfCheck {
      */
     private static void evaluateScreen(final Activity activity, final String screen,
                                        final int expectedStyle, final int attempt) {
+        evaluateScreen(activity, screen, expectedStyle, attempt, null);
+    }
+
+    private static void evaluateScreen(final Activity activity, final String screen,
+                                       final int expectedStyle, final int attempt,
+                                       final android.view.View target) {
         if (activity == null) return;
         try {
             View decor = activity.getWindow() != null
                     ? activity.getWindow().getDecorView() : null;
-            if (decor != null && !hasLaidOutText(decor) && attempt < 3) {
-                decor.postDelayed(new Runnable() {
+            final View subject = (target != null) ? target : decor;
+            if (subject == null) {
+                writeNamed(activity, screen,
+                        "СБОЙ\nне найдено окно для снятия кадра (" + screen + ")");
+                return;
+            }
+            if (!hasLaidOutText(subject) && attempt < 3) {
+                subject.postDelayed(new Runnable() {
                     @Override
                     public void run() {
-                        evaluateScreen(activity, screen, expectedStyle, attempt + 1);
+                        evaluateScreen(activity, screen, expectedStyle, attempt + 1, target);
                     }
                 }, 300L);
                 return;
             }
-            evaluateView(activity, decor, screen, expectedStyle, true, "decorView активности");
+            evaluateView(activity, subject, screen, expectedStyle, true,
+                    target != null ? "контейнер экрана (" + screen + ")"
+                                   : "decorView активности");
         } catch (Throwable t) {
             writeNamed(activity, screen, "СБОЙ\nисключение при снятии кадра: "
                     + t.getClass().getSimpleName() + ": " + t.getMessage());
